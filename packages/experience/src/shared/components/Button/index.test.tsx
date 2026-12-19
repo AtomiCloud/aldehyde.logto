@@ -1,4 +1,5 @@
 import { act, fireEvent, render } from '@testing-library/react';
+import { useLayoutEffect, useRef, useState } from 'react';
 
 import { setupI18nForTesting } from '@/jest.setup';
 
@@ -20,6 +21,45 @@ beforeAll(async () => {
 });
 
 describe('Shimmer button', () => {
+  it('never enables between a fast response and the minimum busy hold', () => {
+    const onCommit = jest.fn();
+    const FastResponse = () => {
+      const [loading, setLoading] = useState(false);
+      const container = useRef<HTMLDivElement>(null);
+
+      // Finish before the passive busy effect can commit, as fast validation does.
+      useLayoutEffect(() => {
+        onCommit(container.current?.querySelector('button')?.disabled);
+        if (loading) {
+          setLoading(false);
+        }
+      }, [loading]);
+
+      return (
+        <div ref={container}>
+          <Button
+            title="action.sign_in"
+            isLoading={loading}
+            onClick={() => {
+              setLoading(true);
+            }}
+          />
+        </div>
+      );
+    };
+    const { getByRole } = render(<FastResponse />);
+    onCommit.mockClear();
+
+    fireEvent.click(getByRole('button'));
+
+    expect(onCommit).not.toHaveBeenCalledWith(false);
+    expect(getByRole('button').hasAttribute('disabled')).toBe(true);
+    act(() => {
+      jest.advanceTimersByTime(400);
+    });
+    expect(getByRole('button').hasAttribute('disabled')).toBe(false);
+  });
+
   it('reserves both labels and immediately exposes only the busy label while loading', () => {
     const { getByRole, getByText, rerender } = render(<Button title="action.sign_in" />);
     const idle = getByText('Sign in');
