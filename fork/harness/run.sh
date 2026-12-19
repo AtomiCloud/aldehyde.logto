@@ -99,11 +99,12 @@ main() {
   db_url="postgresql://postgres:${pg_password}@127.0.0.1:${host_port}/${db_name}"
 
   log "Wait for Postgres readiness"
+  # The temporary init server is socket-only; wait for the final TCP server.
   for _ in $(seq 1 90); do
-    if docker exec "${container}" pg_isready -U postgres >/dev/null 2>&1; then break; fi
+    if docker exec "${container}" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; then break; fi
     sleep 1
   done
-  docker exec "${container}" pg_isready -U postgres >/dev/null 2>&1 || fail "Postgres never became ready"
+  docker exec "${container}" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1 || fail "Postgres never became ready"
   pass "Postgres ready on 127.0.0.1:${host_port}"
 
   log "Seed the real Logto schema with the upstream CLI (db seed)"
