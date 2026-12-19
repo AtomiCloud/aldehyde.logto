@@ -1,4 +1,5 @@
 import { appInsights } from '@logto/app-insights/node';
+import { consoleLog } from '@logto/cli/lib/utils.js';
 import type { SendMessagePayload, TemplateType } from '@logto/connector-kit';
 import { templateTypeGuard, ConnectorError, ConnectorErrorCodes } from '@logto/connector-kit';
 import {
@@ -22,6 +23,13 @@ import {
 } from '#src/utils/connectors/extra-information.js';
 import { ConnectorType, type VerificationCodeContextInfo } from '#src/utils/connectors/types.js';
 import { buildAppInsightsTelemetry } from '#src/utils/request.js';
+
+import {
+  createTestAccountGate,
+  fixedTestAccountCode,
+  readTestAccountConfig,
+  type TestAccountGate,
+} from './test-account.js';
 
 export const passcodeLength = 6;
 const randomCode = customAlphabet('1234567890', passcodeLength);
@@ -49,7 +57,15 @@ const resolveTemplateType = (type: string) => {
   return messageTypeResult.data;
 };
 
-export const createPasscodeLibrary = (queries: Queries, connectorLibrary: ConnectorLibrary) => {
+export const createPasscodeLibrary = (
+  queries: Queries,
+  connectorLibrary: ConnectorLibrary,
+  // AtomiCloud fork: fixed-code test account (off unless TEST_ACCOUNT_EMAIL is set), see ./test-account.ts
+  testAccount: TestAccountGate = createTestAccountGate(
+    readTestAccountConfig(process.env),
+    async (email) => queries.users.findUserByEmail(email)
+  )
+) => {
   const {
     consumePasscode,
     deletePasscodesByIds,
@@ -61,6 +77,8 @@ export const createPasscodeLibrary = (queries: Queries, connectorLibrary: Connec
     insertPasscode,
   } = queries.passcodes;
   const { getMessageConnector } = connectorLibrary;
+  /** Ids of fixed test-account codes created in this process and not yet sent (never emailed). */
+  const fixedPasscodeIds = new Set<string>();
 
   const createPasscode = async (
     jti: string | undefined,
@@ -78,13 +96,20 @@ export const createPasscodeLibrary = (queries: Queries, connectorLibrary: Connec
       await deletePasscodesByIds(passcodes.map(({ id }) => id));
     }
 
-    return insertPasscode({
+    const fixed = await testAccount.shouldUseFixedCode(type, payload);
+    const passcode = await insertPasscode({
       id: nanoid(),
       interactionJti: jti,
       type,
-      code: randomCode(),
+      code: fixed ? fixedTestAccountCode : randomCode(),
       ...payload,
     });
+
+    if (fixed) {
+      fixedPasscodeIds.add(passcode.id);
+    }
+
+    return passcode;
   };
 
   /**
@@ -103,6 +128,11 @@ export const createPasscodeLibrary = (queries: Queries, connectorLibrary: Connec
     const expectType = passcode.phone ? ConnectorType.Sms : ConnectorType.Email;
     const connector = await getMessageConnector(expectType);
     const { dbEntry, metadata, sendMessage } = connector;
+
+    // AtomiCloud fork: a fixed test-account code is never emailed (the address has no inbox to read).
+    if (fixedPasscodeIds.delete(passcode.id)) {
+      return { dbEntry, metadata, response: undefined };
+    }
 
     const { ip, ...payloadContext } = contextPayload ?? {};
 
@@ -166,6 +196,10 @@ export const createPasscodeLibrary = (queries: Queries, connectorLibrary: Connec
     }
 
     await consumePasscode(passcode.id);
+
+    if (code === fixedTestAccountCode && testAccount.isTestEmail(passcode.email)) {
+      consoleLog.info(`[test-account] fixed code verified type=${type}`);
+    }
   };
 
   /**
