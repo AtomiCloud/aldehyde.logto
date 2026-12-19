@@ -69,8 +69,8 @@
 }
 
 .secondary > .shine {
-  --shine: rgba(133, 205, 221, 28%);
-  background: rgba(133, 205, 221, 6%);
+  --shine: rgba(43, 183, 227, 28%);
+  background: rgba(43, 183, 227, 6%);
 }
 
 .danger > .shine {
@@ -87,6 +87,11 @@
   .shine {
     visibility: visible;
   }
+}
+
+:global(html[data-theme='dark']) .secondary > .shine {
+  --shine: rgba(91, 211, 245, 28%);
+  background: rgba(91, 211, 245, 6%);
 }
 
 @media (prefers-reduced-motion: no-preference) {
