@@ -1,35 +1,45 @@
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 
 /** Show immediately and keep the words, disabled state and aria-busy together for at least 400ms. */
 const useBusyShown = (busy: boolean) => {
-  const [gate, setGate] = useState(() => ({ busy, until: busy ? Date.now() + 400 : 0 }));
+  const [shown, setShown] = useState(busy);
+  const shownAt = useRef<number>();
 
-  // Capture the transition before commit: a passive effect can lag behind a fast response
-  // and briefly re-enable the control before committing its minimum busy hold.
-  if (busy !== gate.busy) {
-    setGate({ busy, until: busy ? Date.now() + 400 : gate.until });
+  // Latch before commit so a fast response cannot briefly re-enable the control.
+  // The layout effect starts the clock once this render is committed.
+  if (busy && !shown) {
+    setShown(true);
   }
 
-  useEffect(() => {
-    if (busy || gate.until === 0) {
+  useLayoutEffect(() => {
+    if (!shown) {
+      // eslint-disable-next-line @silverhand/fp/no-mutation -- reset between committed busy periods
+      shownAt.current = undefined;
+      return;
+    }
+
+    if (busy || shownAt.current === undefined) {
+      // eslint-disable-next-line @silverhand/fp/no-mutation -- begin the hold only after DOM commit
+      shownAt.current = Date.now();
+    }
+
+    if (busy) {
       return;
     }
 
     const timer = setTimeout(
       () => {
-        setGate((current) =>
-          current.busy || current.until !== gate.until ? current : { ...current, until: 0 }
-        );
+        setShown(false);
       },
-      Math.max(0, gate.until - Date.now())
+      Math.max(0, 400 - (Date.now() - shownAt.current))
     );
 
     return () => {
       clearTimeout(timer);
     };
-  }, [busy, gate.until]);
+  }, [busy, shown]);
 
-  return busy || gate.until !== 0;
+  return busy || shown;
 };
 
 export default useBusyShown;

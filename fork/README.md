@@ -3,7 +3,7 @@
 > Independent fork; not affiliated with or endorsed by Silverhand Inc. / Logto.
 
 This repository is a **pinned, CI-tested fork** of upstream
-[logto-io/logto](https://github.com/logto-io/logto) carrying exactly **three
+[logto-io/logto](https://github.com/logto-io/logto) carrying exactly **four
 functional patches** on top of a tracked upstream tag. Everything else in the tree
 is upstream, unmodified, so the monthly rebase stays cheap.
 
@@ -18,8 +18,9 @@ is upstream, unmodified, so the monthly rebase stays cheap.
   `account_center.sessions.loading` phrase immediately when busy, with the site's
   sliding words and soft Shimmer sweep. Both labels always occupy one grid cell
   to keep the width stable; busy buttons stay disabled and expose `aria-busy`.
-  Words, disabled state and `aria-busy` stay together for at least 400ms, including
-  quick requests. Reduced motion uses a still seal and an instant label swap.
+  Words, disabled state and `aria-busy` stay together for at least 400ms after the
+  busy UI commits, including quick requests. Reduced motion uses a still seal and
+  an instant label swap.
   Native disabled props cannot erase the busy guard; local profile validation
   errors do not start the hold, so corrected values can be submitted immediately.
 - Page and social-landing loader wrappers announce localized loading text through
@@ -84,7 +85,7 @@ preserving the client id; rotating the client id removes the stale app. It
 touches only the operator M2M application / role rows — never the
 jwt-customizer, magic-link, or token-issuance surfaces.
 
-## Functional patch: fixed-code test account (off unless configured)
+## Functional patch 4: fixed-code test account (off unless configured)
 
 One permanent account for audits and app-store review that signs in by email code, where the
 code `123456` always works. A fixed code is a public password, so it is fenced; with the env
@@ -182,9 +183,10 @@ fork/rebase.sh v1.42.0             # rebase --onto, re-pin, rebuild, re-test
 The script cherry-picks the fork commits (only those that descend from the old pin) onto `<new>`,
 rewrites `fork/UPSTREAM_REF`, then rebuilds and re-runs the integration harness —
 so a rebase is never done until the patch still passes. Conflicts, if any, are
-confined to the files the three functional patches touch (boot-seed + its hook,
+confined to the files the four functional patches touch (boot-seed + its hook,
 the `LogtoSignature` component + its account-center unit test, and the experience
-loader/button components + their unit tests). Two upstream CI
+loader/button components + their unit tests, and the test-account/passcode gate
+and experience/legacy interaction commit guards). Two upstream CI
 files also carry small fork edits: `.github/workflows/commitlint.yml` (lints the fork's
 own commits only) and `.scripts/package.sh` (packages a checkout not named `logto`).
 
