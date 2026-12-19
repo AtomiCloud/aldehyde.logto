@@ -1,4 +1,5 @@
 import type * as ReactModule from 'react';
+import type * as ReactDom from 'react-dom';
 import type * as ReactDomClient from 'react-dom/client';
 
 import type useBusyShownType from './use-busy-shown';
@@ -8,9 +9,13 @@ type MockScheduler = {
   unstable_clearYields: () => string[];
   unstable_flushNumberOfYields: (count: number) => void;
   unstable_flushAllWithoutAsserting: () => void;
+  unstable_getFirstCallbackNode: () => unknown;
 };
 
-it('holds a busy state for 400ms after a yielded render actually commits', () => {
+it.each([
+  { scenario: 'after a yielded render commits', hasQueuedRelease: false },
+  { scenario: 'after an older release update was queued', hasQueuedRelease: true },
+])('holds busy for 400ms $scenario', ({ hasQueuedRelease }) => {
   jest.useFakeTimers({ now: 10_000 });
   /* eslint-disable unicorn/prefer-module -- Jest's isolated renderer must resolve React DOM's own transitive scheduler. */
   const schedulerPath = require.resolve('scheduler', { paths: [require.resolve('react-dom')] });
@@ -30,6 +35,7 @@ it('holds a busy state for 400ms after a yielded render actually commits', () =>
       jest.doMock(schedulerPath, () => jest.requireActual(mockPath));
       const scheduler = jest.requireActual<MockScheduler>(mockPath);
       const React = jest.requireActual<typeof ReactModule>('react');
+      const { flushSync } = jest.requireActual<typeof ReactDom>('react-dom');
       const { createRoot } = jest.requireActual<typeof ReactDomClient>('react-dom/client');
       const { default: useBusyShown } = jest.requireActual<{ default: typeof useBusyShownType }>(
         './use-busy-shown'
@@ -62,20 +68,45 @@ it('holds a busy state for 400ms after a yielded render actually commits', () =>
         scheduler.unstable_clearYields();
         expect(container.querySelector('button')?.disabled).toBe(false);
 
-        React.startTransition(() => {
-          render(true);
-        });
-        scheduler.unstable_flushNumberOfYields(1);
-        expect(scheduler.unstable_clearYields()).toContain('busy render');
-        expect(container.querySelector('button')?.disabled).toBe(false);
+        if (hasQueuedRelease) {
+          flushSync(() => {
+            render(true);
+          });
+          jest.setSystemTime(10_005);
+          flushSync(() => {
+            render(false);
+          });
 
-        // Rendering took 600ms, but the busy UI has not been committed until now.
-        jest.setSystemTime(10_600);
-        scheduler.unstable_flushAllWithoutAsserting();
-        expect(container.querySelector('button')?.disabled).toBe(true);
+          // Enqueue the first hold's release without flushing its React update.
+          jest.advanceTimersByTime(395);
+          expect(scheduler.unstable_getFirstCallbackNode()).not.toBeNull();
+          expect(container.querySelector('button')?.disabled).toBe(true);
 
-        jest.setSystemTime(10_605);
-        render(false);
+          flushSync(() => {
+            render(true);
+          });
+          jest.advanceTimersByTime(5);
+          flushSync(() => {
+            render(false);
+          });
+        } else {
+          React.startTransition(() => {
+            render(true);
+          });
+          scheduler.unstable_flushNumberOfYields(1);
+          expect(scheduler.unstable_clearYields()).toContain('busy render');
+          expect(container.querySelector('button')?.disabled).toBe(false);
+
+          // Rendering took 600ms, but the busy UI has not been committed until now.
+          jest.setSystemTime(10_600);
+          scheduler.unstable_flushAllWithoutAsserting();
+          expect(container.querySelector('button')?.disabled).toBe(true);
+
+          jest.setSystemTime(10_605);
+          render(false);
+        }
+
+        // Drain older React work after the new busy state has already committed.
         scheduler.unstable_flushAllWithoutAsserting();
         jest.advanceTimersByTime(0);
         scheduler.unstable_flushAllWithoutAsserting();

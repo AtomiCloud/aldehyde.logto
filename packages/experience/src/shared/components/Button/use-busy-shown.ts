@@ -24,6 +24,8 @@ const useBusyShown = (busy: boolean) => {
     }
 
     if (busy) {
+      // Supersede any release update that an older timer already queued.
+      setShown(true);
       return;
     }
 
