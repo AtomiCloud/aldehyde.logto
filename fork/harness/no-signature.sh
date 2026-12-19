@@ -55,11 +55,13 @@ docker network create "${network}" >/dev/null
 docker run -d --name "${database}" --network "${network}" \
   -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=logto \
   postgres:17-alpine >/dev/null
+# The entrypoint's temporary init server accepts only Unix-socket connections.
+# Wait for TCP so schema seeding cannot race its shutdown and final server boot.
 for _ in $(seq 1 120); do
-  docker exec "${database}" pg_isready -U postgres -d logto >/dev/null 2>&1 && break
+  docker exec "${database}" pg_isready -h 127.0.0.1 -U postgres -d logto >/dev/null 2>&1 && break
   sleep 1
 done
-docker exec "${database}" pg_isready -U postgres -d logto >/dev/null 2>&1 \
+docker exec "${database}" pg_isready -h 127.0.0.1 -U postgres -d logto >/dev/null 2>&1 \
   || { docker logs "${database}" >&2 || true; fail 'Postgres did not become ready'; }
 docker run --rm --network "${network}" --user 10001:10001 \
   --tmpfs /etc/logto/packages/cli/alteration-scripts:uid=10001,gid=10001 \
