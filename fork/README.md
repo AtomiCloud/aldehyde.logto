@@ -3,9 +3,25 @@
 > Independent fork; not affiliated with or endorsed by Silverhand Inc. / Logto.
 
 This repository is a **pinned, CI-tested fork** of upstream
-[logto-io/logto](https://github.com/logto-io/logto) carrying exactly **two
+[logto-io/logto](https://github.com/logto-io/logto) carrying exactly **three
 functional patches** on top of a tracked upstream tag. Everything else in the tree
 is upstream, unmodified, so the monthly rebase stays cheap.
+
+## Functional patch 3: SnatcherSeal loaders and Shimmer busy buttons
+
+- Experience `LoadingLayer/LoadingIcon` draws nitrite.argon's seal bobbing on a
+  rolling wave, with bundled 48/96px portraits, navy ink in light mode and cream
+  in dark mode. `Button/RotatingRingIcon` delegates to it, covering social,
+  passkey and avatar controls without changing their callers. Both original
+  upstream icons remain named exports for rebases.
+- The shared `Button` swaps its idle label for the existing localized
+  `account_center.sessions.loading` phrase immediately when busy, with the site's
+  sliding words and soft Shimmer sweep. Both labels always occupy one grid cell
+  to keep the width stable; busy buttons stay disabled and expose `aria-busy`.
+  Reduced motion uses a still seal and an instant label swap.
+- Focused experience unit tests cover loader variants, shared icon replacement,
+  accessible busy labels and duplicate-submit prevention. No new phrases or
+  first-paint spinner (the upstream HTML has none) are introduced.
 
 ## Functional patch 2: no "Powered by Logto" line on the sign-in and account pages
 
@@ -160,8 +176,9 @@ fork/rebase.sh v1.42.0             # rebase --onto, re-pin, rebuild, re-test
 The script cherry-picks the fork commits (only those that descend from the old pin) onto `<new>`,
 rewrites `fork/UPSTREAM_REF`, then rebuilds and re-runs the integration harness —
 so a rebase is never done until the patch still passes. Conflicts, if any, are
-confined to the files the two functional patches touch (boot-seed + its hook,
-and the `LogtoSignature` component + its account-center unit test). Two upstream CI
+confined to the files the three functional patches touch (boot-seed + its hook,
+the `LogtoSignature` component + its account-center unit test, and the experience
+loader/button components + their unit tests). Two upstream CI
 files also carry small fork edits: `.github/workflows/commitlint.yml` (lints the fork's
 own commits only) and `.scripts/package.sh` (packages a checkout not named `logto`).
 
@@ -181,7 +198,7 @@ CI is [`.github/workflows/atomi-product.yml`](../.github/workflows/atomi-product
 
 | gate | how | where it runs |
 | --- | --- | --- |
-| lint + typecheck of both patches | `eslint` + `build:test` / `tsc --noEmit` | `patch-quality` job |
+| lint + typecheck of the fork patches | `eslint` + `build:test` / `tsc --noEmit` | `patch-quality` job |
 | boot-seed idempotency | `fork/harness/run.sh` S3 | real Postgres |
 | mismatch rotation (secret + client id) | harness S4, S5 | real Postgres |
 | DR self-heal | harness S6 | real Postgres |
@@ -196,6 +213,7 @@ CI is [`.github/workflows/atomi-product.yml`](../.github/workflows/atomi-product
 | no "Powered by Logto" on sign-in + account pages | headless Chrome on the built image, real sign-in, DOM + text assertions (`fork/harness/no-signature.sh`) | `product-image-sit` job |
 | that check is not vacuous | same tree with only the page patch reverted must show the signature on both pages | `no-signature-planted` job |
 | account-center branding unit test | upstream jest test, updated to expect no signature | `patch-quality` job |
+| seal loaders + Shimmer busy buttons | focused experience jest tests + component lint/stylelint | `patch-quality` job |
 | old-pin to current-pin monthly replay | disposable `v1.41.0 -> v1.46.0` rebase + harness | `rebase-exercise` job |
 | multi-arch image (amd64 + arm64), commit-specific tags + digest; bare version only on explicit release | gated `docker/build-push-action` after every preceding job | `image` job |
 

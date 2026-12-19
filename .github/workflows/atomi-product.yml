@@ -2,9 +2,9 @@
 #
 # This is fork-owned and separate from upstream's release.yml (which pushes to
 # Logto's own registries via their private Depot project). It gates the fork's
-# two functional patches — the logto-operator boot-seed and the page-only
-# "Powered by Logto" removal — and publishes a multi-arch product image to the
-# AtomiCloud registry.
+# three functional patches — the logto-operator boot-seed, the page-only
+# "Powered by Logto" removal and branded experience loaders — and publishes a
+# multi-arch product image to the AtomiCloud registry.
 #
 # Gates:
 #   patch-quality        lint + type-aware build of both patched packages
@@ -70,6 +70,11 @@ jobs:
           pnpm --filter @logto/account exec tsc --noEmit
       - name: Account center branding test (signature never drawn)
         run: pnpm --filter @logto/account exec jest src/App.branding.test.tsx
+      - name: Branded experience loaders and busy buttons
+        run: |
+          pnpm --filter @logto/experience exec eslint src/shared/components/LoadingLayer src/shared/components/Button --ext .ts,.tsx
+          pnpm --filter @logto/experience exec stylelint src/shared/components/LoadingLayer/index.module.scss src/shared/components/Button/index.module.scss src/shared/components/Button/RotatingRingIcon.module.scss
+          pnpm --filter @logto/experience exec jest --runInBand src/shared/components/LoadingLayer/index.test.tsx src/shared/components/Button/index.test.tsx
 
   boot-seed-integration:
     runs-on: ubuntu-latest

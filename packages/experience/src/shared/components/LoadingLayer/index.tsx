@@ -7,7 +7,7 @@ export { default as LoadingMask } from './LoadingMask';
 
 export const LoadingIconWithContainer = () => (
   <div className={styles.container}>
-    <LoadingIcon />
+    <LoadingIcon size="section" />
   </div>
 );
 

@@ -9,7 +9,7 @@ const config = {
   transform: {
     '^.+\\.(t|j)sx?$': '<rootDir>/jest.transform.cjs',
     '\\.(svg)$': 'jest-transformer-svg',
-    '\\.(png)$': 'jest-transform-stub',
+    '\\.(png|webp)$': 'jest-transform-stub',
   },
   moduleNameMapper: {
     // Ensure CSS modules are stubbed before applying path aliases.
