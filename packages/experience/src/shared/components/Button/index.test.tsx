@@ -108,4 +108,35 @@ describe('Shimmer button', () => {
     });
     expect(getByRole('button', { name: 'Sign in' }).hasAttribute('aria-busy')).toBe(false);
   });
+
+  it('keeps the busy guard authoritative over native disabled and aria-busy props', () => {
+    const onClick = jest.fn();
+    const { getByRole, rerender } = render(
+      <Button
+        isLoading
+        disabled={false}
+        aria-busy={false}
+        title="action.sign_in"
+        onClick={onClick}
+      />
+    );
+    const button = getByRole('button');
+    expect(button.hasAttribute('disabled')).toBe(true);
+    expect(button.getAttribute('aria-busy')).toBe('true');
+    fireEvent.click(button);
+    expect(onClick).not.toHaveBeenCalled();
+
+    rerender(
+      <Button disabled={false} aria-busy={false} title="action.sign_in" onClick={onClick} />
+    );
+    expect(button.hasAttribute('disabled')).toBe(true);
+    expect(button.getAttribute('aria-busy')).toBe('true');
+    act(() => {
+      jest.advanceTimersByTime(400);
+    });
+    expect(button.hasAttribute('disabled')).toBe(false);
+
+    rerender(<Button disabled title="action.sign_in" onClick={onClick} />);
+    expect(button.hasAttribute('disabled')).toBe(true);
+  });
 });

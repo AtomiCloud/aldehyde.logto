@@ -24,6 +24,7 @@ const ExtraProfileForm = ({ customProfileFields, defaultValues, onSubmit }: Prop
   const getFieldLabel = useFieldLabel();
   const validateField = useValidateField();
   const [isAvatarUploading, setIsAvatarUploading] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const methods = useForm<Record<string, unknown>>({
     reValidateMode: 'onBlur',
     defaultValues,
@@ -32,15 +33,21 @@ const ExtraProfileForm = ({ customProfileFields, defaultValues, onSubmit }: Prop
   const {
     handleSubmit,
     control,
-    formState: { errors, isSubmitting },
+    formState: { errors },
   } = methods;
 
   const submit = handleSubmit(async (value) => {
-    if (isAvatarUploading) {
+    if (isAvatarUploading || isSaving) {
       return;
     }
 
-    await onSubmit(value);
+    // RHF's isSubmitting includes local validation; only actual saving should start the busy hold.
+    setIsSaving(true);
+    try {
+      await onSubmit(value);
+    } finally {
+      setIsSaving(false);
+    }
   });
 
   return (
@@ -105,10 +112,10 @@ const ExtraProfileForm = ({ customProfileFields, defaultValues, onSubmit }: Prop
         <Button
           title="action.continue"
           htmlType="submit"
-          isLoading={isSubmitting}
+          isLoading={isSaving}
           isDisabled={isAvatarUploading}
         />
-        <input hidden type="submit" disabled={isAvatarUploading} />
+        <input hidden type="submit" disabled={isAvatarUploading || isSaving} />
       </form>
     </FormProvider>
   );

@@ -32,6 +32,7 @@ const Button = ({
   title,
   i18nProps,
   className,
+  disabled = false,
   isDisabled = false,
   isLoading = false,
   icon,
@@ -42,19 +43,19 @@ const Button = ({
 
   return (
     <button
-      disabled={isDisabled || shown}
+      {...rest}
+      disabled={disabled || isDisabled || shown}
       aria-busy={shown || undefined}
       className={classNames(
         styles.button,
         styles[type],
         styles[size],
-        isDisabled && styles.disabled,
+        (disabled || isDisabled) && styles.disabled,
         shown && styles.loading,
         className
       )}
       type={htmlType}
       onClick={onClick}
-      {...rest}
     >
       <span className={styles.shine} aria-hidden="true" />
       <span className={styles.content}>

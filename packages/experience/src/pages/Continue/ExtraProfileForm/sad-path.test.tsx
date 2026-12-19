@@ -30,6 +30,36 @@ describe('ExtraProfileForm validation', () => {
     return { ...utils, onSubmit };
   };
 
+  it('shows busy feedback only while a validated submission is pending', async () => {
+    const complete = jest.fn();
+    const pending = new Promise<void>((resolve) => {
+      complete.mockImplementation(resolve);
+    });
+    const onSubmit = jest.fn(async () => pending);
+    const { getByRole } = render(
+      <ExtraProfileForm
+        customProfileFields={[buildField({ name: 'nickname' })]}
+        defaultValues={{ nickname: 'Amy' }}
+        onSubmit={onSubmit}
+      />
+    );
+    const button = getByRole('button', { name: 'action.continue' });
+    fireEvent.click(button);
+    await waitFor(() => {
+      expect(button.getAttribute('aria-busy')).toBe('true');
+    });
+    expect(button.hasAttribute('disabled')).toBe(true);
+    fireEvent.click(button);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      complete();
+      await pending;
+    });
+    await waitFor(() => {
+      expect(button.hasAttribute('disabled')).toBe(false);
+    });
+  });
+
   describe('Text', () => {
     test('too short', async () => {
       const field = buildField({
@@ -83,6 +113,9 @@ describe('ExtraProfileForm validation', () => {
       await waitFor(() => {
         expect(getByText('error.invalid_min_max_input')).toBeTruthy();
       });
+      // A local validation error must not start the busy hold or block the corrected value.
+      expect(getByText('action.continue').closest('button')?.disabled).toBe(false);
+      expect(getByText('action.continue').closest('button')?.getAttribute('aria-busy')).toBeNull();
       act(() => {
         fireEvent.change(input, { target: { value: '25' } });
         fireEvent.click(getByText('action.continue'));
