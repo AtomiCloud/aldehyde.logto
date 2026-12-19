@@ -20,6 +20,8 @@ is upstream, unmodified, so the monthly rebase stays cheap.
   to keep the width stable; busy buttons stay disabled and expose `aria-busy`.
   Words, disabled state and `aria-busy` stay together for at least 400ms, including
   quick requests. Reduced motion uses a still seal and an instant label swap.
+  Native disabled props cannot erase the busy guard; local profile validation
+  errors do not start the hold, so corrected values can be submitted immediately.
 - Page and social-landing loader wrappers announce localized loading text through
   `role=status`, while the drawing stays decorative. Social buttons disable from
   the start of a pending request; social/passkey controls expose `aria-busy`.
