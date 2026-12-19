@@ -5,25 +5,42 @@
  * `123456` and are not emailed. Fences (all must hold, else Logto behaves exactly like upstream):
  *
  * - `TEST_ACCOUNT_DOMAIN` is set (a domain we control) and the address is on it;
- * - the code type is `SignIn` or `MfaVerification` only (never Register, ForgotPassword,
+ * - the code type is `SignIn` only (never MfaVerification, Register, ForgotPassword,
  *   BindNewIdentifier, UserPermissionValidation, Generic or OrganizationInvitation);
  * - a user with that primary email exists and has `customData.testAccount === true`;
  * - at most `maxPerHour` fixed codes per hour per process (past that: a normal random code).
  *
  * Every fixed code issued and every fixed code verified writes one `[test-account]` log line.
+ *
+ * The flagged user is also read-only from sign-in ({@link assertTestAccountReadOnly}): a sign-in that
+ * would change its profile (a password, a username, a linked social identity, an MFA factor) is refused,
+ * so whoever holds the public code cannot attach anything to the account.
  */
 import { consoleLog } from '@logto/cli/lib/utils.js';
 import { TemplateType } from '@logto/connector-kit';
 import { type User } from '@logto/schemas';
 import { type Nullable } from '@silverhand/essentials';
 
+import RequestError from '#src/errors/RequestError/index.js';
+
 export const fixedTestAccountCode = '123456';
 export const defaultTestAccountMaxPerHour = 30;
 
-const allowedTemplateTypes: ReadonlySet<string> = new Set([
-  TemplateType.SignIn,
-  TemplateType.MfaVerification,
-]);
+const allowedTemplateTypes: ReadonlySet<string> = new Set([TemplateType.SignIn]);
+
+/**
+ * Refuse a sign-in that would write to the flagged test account (profile fields, password, social or
+ * SSO identity, MFA factor). Called at the commit point of both sign-in APIs.
+ */
+export const assertTestAccountReadOnly = (
+  user: Partial<Pick<User, 'customData'>>,
+  hasProfileOrMfaWrites: boolean
+) => {
+  if (hasProfileOrMfaWrites && user.customData?.testAccount === true) {
+    consoleLog.warn('[test-account] refused a sign-in that would change the test account');
+    throw new RequestError({ code: 'auth.forbidden', status: 403 });
+  }
+};
 
 type TestAccountConfig = {
   email: string;
