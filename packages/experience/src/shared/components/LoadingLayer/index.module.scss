@@ -17,6 +17,21 @@
   color: #f7f0e3;
 }
 
+.status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .container {
   width: 80px;
   height: 80px;

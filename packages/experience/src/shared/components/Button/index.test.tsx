@@ -1,8 +1,14 @@
-import { fireEvent, render } from '@testing-library/react';
+import { act, fireEvent, render } from '@testing-library/react';
 
 import { setupI18nForTesting } from '@/jest.setup';
 
 import Button from '.';
+
+jest.useFakeTimers();
+
+afterEach(() => {
+  jest.clearAllTimers();
+});
 
 beforeAll(async () => {
   await setupI18nForTesting({
@@ -34,6 +40,14 @@ describe('Shimmer button', () => {
 
     rerender(<Button title="action.sign_in" />);
 
+    // A quick response keeps the words and duplicate-submit guard together for the full 400ms.
+    act(() => {
+      jest.advanceTimersByTime(399);
+    });
+    expect(getByRole('button', { name: 'Loading...' }).hasAttribute('disabled')).toBe(true);
+    act(() => {
+      jest.advanceTimersByTime(1);
+    });
     expect(getByRole('button', { name: 'Sign in' }).hasAttribute('disabled')).toBe(false);
     expect(busy.getAttribute('aria-hidden')).toBe('true');
   });
@@ -52,7 +66,46 @@ describe('Shimmer button', () => {
     expect(onClick).not.toHaveBeenCalled();
 
     rerender(<Button title="action.sign_in" onClick={onClick} />);
+    act(() => {
+      jest.advanceTimersByTime(400);
+    });
     fireEvent.click(getByRole('button'));
     expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels a pending hide when another request starts and holds the new busy state', () => {
+    const { getByRole, rerender } = render(<Button isLoading title="action.sign_in" />);
+    act(() => {
+      jest.advanceTimersByTime(200);
+    });
+    rerender(<Button title="action.sign_in" />);
+    act(() => {
+      jest.advanceTimersByTime(100);
+    });
+    rerender(<Button isLoading title="action.sign_in" />);
+    act(() => {
+      jest.advanceTimersByTime(100);
+    });
+    rerender(<Button title="action.sign_in" />);
+    act(() => {
+      jest.advanceTimersByTime(299);
+    });
+    expect(getByRole('button', { name: 'Loading...' }).getAttribute('aria-busy')).toBe('true');
+    act(() => {
+      jest.advanceTimersByTime(1);
+    });
+    expect(getByRole('button', { name: 'Sign in' }).hasAttribute('disabled')).toBe(false);
+  });
+
+  it('releases a long request as soon as it completes', () => {
+    const { getByRole, rerender } = render(<Button isLoading title="action.sign_in" />);
+    act(() => {
+      jest.advanceTimersByTime(600);
+    });
+    rerender(<Button title="action.sign_in" />);
+    act(() => {
+      jest.advanceTimersByTime(0);
+    });
+    expect(getByRole('button', { name: 'Sign in' }).hasAttribute('aria-busy')).toBe(false);
   });
 });

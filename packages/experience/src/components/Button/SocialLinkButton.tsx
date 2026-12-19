@@ -18,7 +18,7 @@ export type Props = {
 };
 
 const SocialLinkButton = ({
-  isDisabled,
+  isDisabled = false,
   isLoading = false,
   className,
   target,
@@ -37,13 +37,15 @@ const SocialLinkButton = ({
 
   return (
     <button
-      disabled={isDisabled}
+      disabled={isDisabled || isLoading}
+      aria-busy={isLoading || undefined}
       className={classNames(
         styles.button,
         styles.secondary,
         styles.large,
         socialLinkButtonStyles.socialButton,
-        (isDisabled ?? isLoadingActive) && styles.disabled,
+        (isDisabled || isLoading) && styles.disabled,
+        isLoading && styles.loading,
         className
       )}
       type="button"
