@@ -2,6 +2,11 @@
   animation: rotating 1s linear infinite;
 }
 
+.brandIcon {
+  // Keep the original ring's footprint; social/passkey wrappers add 3px of padding.
+  width: 21px;
+  height: 20px;
+}
 
 @keyframes rotating {
   from {

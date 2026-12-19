@@ -1,19 +1,72 @@
 @use '@/shared/scss/underscore' as _;
 
 .loadingIcon {
-  color: var(--color-type-primary);
-  animation: rotating 1s steps(12, end) infinite;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  overflow: hidden;
+  color: #0b1a3a;
+
+  &[data-brand-loader='section'] {
+    width: 48px;
+    height: 48px;
+  }
+}
+
+:global(html[data-theme='dark']) .loadingIcon {
+  color: #f7f0e3;
 }
 
 .container {
-  width: 60px;
-  height: 60px;
-  border-radius: var(--radius);
-  background-color: var(--color-bg-toast);
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  background-color: var(--color-bg-body);
   @include _.flex-column;
+}
 
-  .loadingIcon {
-    color: var(--color-static-dark-type-primary);
+.seal {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .seal {
+    animation: loader-bob 1400ms cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  }
+
+  .sea {
+    animation: loader-roll 1400ms linear infinite;
+  }
+
+  .back {
+    animation-duration: 2100ms;
+    animation-direction: reverse;
+  }
+
+  .upstreamLoadingIcon {
+    animation: rotating 1s steps(12, end) infinite;
+  }
+}
+
+@keyframes loader-bob {
+  0%,
+  100% {
+    transform: translateY(1px);
+  }
+
+  50% {
+    transform: translateY(-1px);
+  }
+}
+
+@keyframes loader-roll {
+  from {
+    transform: translateX(0);
+  }
+
+  to {
+    transform: translateX(-12px);
   }
 }
 
