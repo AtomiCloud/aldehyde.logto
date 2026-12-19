@@ -1,8 +1,8 @@
 # AtomiCloud product CI for the aldehyde.logto fork.
 #
 # This is fork-owned and separate from upstream's release.yml (which pushes to
-# Logto's own registries via their private Depot project). It gates the fork's
-# three functional patches — the logto-operator boot-seed, the page-only
+# Logto's own registries via their private Depot project). It gates the
+# logto-operator boot-seed, the page-only
 # "Powered by Logto" removal and branded experience loaders — and publishes a
 # multi-arch product image to the AtomiCloud registry.
 #
@@ -79,6 +79,7 @@ jobs:
           pnpm --filter @logto/experience exec stylelint src/shared/components/LoadingLayer/index.module.scss src/shared/components/Button/index.module.scss src/shared/components/Button/RotatingRingIcon.module.scss
           pnpm --filter @logto/experience exec jest --runInBand \
             src/shared/components/LoadingLayer/index.test.tsx src/shared/components/Button/index.test.tsx \
+            src/shared/components/Button/use-busy-shown.concurrent.test.tsx \
             src/components/Button/SocialLinkButton.test.tsx src/components/Button/PasskeySignInButton/index.test.tsx \
             src/containers/VerificationCode/index.test.tsx src/pages/SocialLanding/index.test.tsx \
             src/pages/Continue/ExtraProfileForm/sad-path.test.tsx
