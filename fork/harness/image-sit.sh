@@ -35,7 +35,8 @@ trap cleanup EXIT
 
 wait_for_database() {
   for _ in $(seq 1 60); do
-    if docker exec "${database}" pg_isready -U postgres -d logto >/dev/null 2>&1; then
+    # Ignore the entrypoint's socket-only temporary initialization server.
+    if docker exec "${database}" pg_isready -h 127.0.0.1 -U postgres -d logto >/dev/null 2>&1; then
       return 0
     fi
     sleep 1

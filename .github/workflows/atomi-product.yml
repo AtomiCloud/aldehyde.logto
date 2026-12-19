@@ -34,12 +34,6 @@ on:
     tags: ["v*.*.*-atomi*", "atomi-*"]
   pull_request:
     branches: [aldehyde]
-  workflow_dispatch:
-    inputs:
-      publish_release_tag:
-        description: "Also update the bare upstream version tag (release from aldehyde only)"
-        type: boolean
-        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -179,6 +173,11 @@ jobs:
         run: bash fork/rebase-exercise.sh refs/tags/v1.41.0 refs/tags/v1.46.0
 
   image:
+    # Branch pushes, release tags and reruns of one commit must not race between
+    # looking up an existing image and publishing its first build.
+    concurrency:
+      group: atomi-image-${{ github.sha }}
+      cancel-in-progress: false
     needs:
       [
         patch-quality,
@@ -196,7 +195,7 @@ jobs:
         with:
           fetch-depth: 0
       # Branch pushes publish only commit-specific tags. Updating the legacy bare
-      # version requires an explicit release tag push or dispatch from aldehyde.
+      # version requires an explicit release tag push.
       - name: Derive the product version and commit-specific tag
         id: ver
         run: |
@@ -216,7 +215,6 @@ jobs:
           tags: |
             type=raw,value=${{ steps.ver.outputs.fork_tag }}
             type=sha,format=long
-            type=raw,value=${{ steps.ver.outputs.version }},enable=${{ (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.publish_release_tag && github.ref == 'refs/heads/aldehyde') }}
           flavor: |
             latest=false
       - name: Set up QEMU
@@ -230,8 +228,39 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Reuse an existing commit image without rebuilding
+        id: existing
+        if: github.event_name != 'pull_request'
+        env:
+          FORK_TAG: ${{ steps.ver.outputs.fork_tag }}
+        run: |
+          set -euo pipefail
+          lookup_tmp="$(mktemp -d)"
+          trap 'rm -r "$lookup_tmp"' EXIT
+          lookup_digest() {
+            if docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' > "$lookup_tmp/manifest.json" 2> "$lookup_tmp/error.log"; then
+              jq -er '.digest | select(test("^sha256:[0-9a-f]{64}$"))' "$lookup_tmp/manifest.json"
+            elif grep -Fq "$1: not found" "$lookup_tmp/error.log" || grep -Eq 'manifest unknown|MANIFEST_UNKNOWN' "$lookup_tmp/error.log"; then
+              return 0
+            else
+              cat "$lookup_tmp/error.log" >&2
+              return 1
+            fi
+          }
+          sha_digest="$(lookup_digest "${REGISTRY_IMAGE}:sha-${GITHUB_SHA}")"
+          fork_digest="$(lookup_digest "${REGISTRY_IMAGE}:${FORK_TAG}")"
+          if [[ -n "$sha_digest" && -n "$fork_digest" && "$sha_digest" != "$fork_digest" ]]; then
+            echo "commit-specific tags disagree; refusing to overwrite either" >&2
+            exit 1
+          fi
+          {
+            echo "digest=${sha_digest:-$fork_digest}"
+            echo "sha_digest=$sha_digest"
+            echo "fork_digest=$fork_digest"
+          } >> "$GITHUB_OUTPUT"
       - name: Build gated multi-arch image and push on non-PR events
         id: build
+        if: github.event_name == 'pull_request' || steps.existing.outputs.digest == ''
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -243,13 +272,39 @@ jobs:
           sbom: true
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Restore missing commit aliases and promote explicit releases
+        if: github.event_name != 'pull_request'
+        env:
+          DIGEST: ${{ steps.existing.outputs.digest || steps.build.outputs.digest }}
+          REUSED_DIGEST: ${{ steps.existing.outputs.digest }}
+          SHA_DIGEST: ${{ steps.existing.outputs.sha_digest }}
+          FORK_DIGEST: ${{ steps.existing.outputs.fork_digest }}
+          FORK_TAG: ${{ steps.ver.outputs.fork_tag }}
+          VERSION: ${{ steps.ver.outputs.version }}
+          RELEASE: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "invalid published digest" >&2; exit 1; }
+          promote() {
+            docker buildx imagetools create --prefer-index=false --tag "$1" "${REGISTRY_IMAGE}@${DIGEST}"
+            actual="$(docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' | jq -er '.digest')"
+            [[ "$actual" == "$DIGEST" ]] || { echo "promotion changed the digest" >&2; exit 1; }
+          }
+          if [[ -n "$REUSED_DIGEST" ]]; then
+            [[ -n "$SHA_DIGEST" ]] || promote "${REGISTRY_IMAGE}:sha-${GITHUB_SHA}"
+            [[ -n "$FORK_DIGEST" ]] || promote "${REGISTRY_IMAGE}:${FORK_TAG}"
+          fi
+          if [[ "$RELEASE" == true ]]; then
+            promote "${REGISTRY_IMAGE}:${VERSION}"
+            echo "Release alias: ${REGISTRY_IMAGE}:${VERSION}@${DIGEST}" >> "$GITHUB_STEP_SUMMARY"
+          fi
       # Report the immutable digest so the chart can pin by digest as well as tag.
       - name: Report the published version and digest
         if: github.event_name != 'pull_request'
         run: |
           set -euo pipefail
           version='${{ steps.ver.outputs.fork_tag }}'
-          digest='${{ steps.build.outputs.digest }}'
+          digest="$DIGEST"
           {
             echo "## Published product image"
             echo ""
@@ -266,6 +321,7 @@ jobs:
           printf '{"image":"%s","tag":"%s","digest":"%s"}\n' \
             "${REGISTRY_IMAGE}" "${version}" "${digest}" > published-image.json
         env:
+          DIGEST: ${{ steps.existing.outputs.digest || steps.build.outputs.digest }}
           PUBLISHED_TAGS: ${{ steps.meta.outputs.tags }}
       - name: Upload the published-image reference
         if: github.event_name != 'pull_request'

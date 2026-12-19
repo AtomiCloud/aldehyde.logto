@@ -94,12 +94,20 @@ derived from `fork/UPSTREAM_REF`). It does **not** update the bare `1.46.0` tag
 used by existing deployments. Merging a fork patch therefore requires an explicit
 image-reference change before an existing deployment consumes it.
 
-The bare upstream-version tag is updated only by an explicit release event:
-push a tag matching `v*.*.*-atomi*` or `atomi-*`, or run **Atomi product** manually
-on branch `aldehyde` with `publish_release_tag` checked. A normal dispatch leaves
-that tag alone. All publication still waits for every product gate; no `latest`
-tag is published. The workflow summary lists every published tag and its digest,
-and the `published-image` artifact identifies the commit-specific fork tag.
+Publication is serialized per commit. If either commit-specific tag already
+exists, its digest is reused without rebuilding or replacing that tag; a missing
+alias is restored from the existing digest. Conflicting existing digests and
+registry errors fail closed. This keeps reruns from changing an image because of
+new build timestamps or base-image updates.
+
+The bare upstream-version tag is updated only by pushing a release tag matching
+`v*.*.*-atomi*` or `atomi-*`. A release promotes the commit's existing digest;
+it builds once first only if that commit has never been published. All publication
+still waits for every product gate; no `latest` tag is published. Manual dispatch
+is unavailable because GitHub requires the workflow on the repository's default
+branch (`master`), while this fork workflow lives on `aldehyde`. The workflow
+summary lists the tags and digest, and the `published-image` artifact identifies
+the commit-specific fork tag.
 
 To deploy a fork build with the consuming chart, set `image.tag` to one of its
 commit-specific tags and `image.alterationTarget` to the bare upstream version
