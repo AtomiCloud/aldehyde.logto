@@ -62,6 +62,40 @@ preserving the client id; rotating the client id removes the stale app. It
 touches only the operator M2M application / role rows — never the
 jwt-customizer, magic-link, or token-issuance surfaces.
 
+## Functional patch: fixed-code test account (off unless configured)
+
+One permanent account for audits and app-store review that signs in by email code, where the
+code `123456` always works. A fixed code is a public password, so it is fenced; with the env
+unset, Logto behaves exactly like upstream.
+
+- Code: [`packages/core/src/libraries/test-account.ts`](../packages/core/src/libraries/test-account.ts)
+  (the gate) plus a few lines in [`packages/core/src/libraries/passcode.ts`](../packages/core/src/libraries/passcode.ts),
+  the one place every verification code is created, sent and checked (legacy interaction API,
+  experience API, Management API `/verification-codes`, account center).
+- Env: `TEST_ACCOUNT_EMAIL` (the one address) and `TEST_ACCOUNT_DOMAIN` (a domain we control).
+  Optional `TEST_ACCOUNT_MAX_PER_HOUR` (default 30). The chart sets them from
+  `app.testAccount.email` / `app.testAccount.domain`.
+- Fences, all required, else a normal random code is created and emailed:
+  1. both env values set and the address is on that domain (otherwise OFF, one warning at start);
+  2. the code type is `SignIn` only: never MfaVerification, Register, ForgotPassword,
+     BindNewIdentifier (email change, linking), UserPermissionValidation, Generic or invitations;
+  3. a user with that primary email exists and has `customData.testAccount === true` (exactly `true`);
+  4. at most `TEST_ACCOUNT_MAX_PER_HOUR` fixed codes per hour per process.
+- **Read-only from sign-in:** a sign-in (experience API or legacy interaction API) that would
+  write to the flagged user (a password, username, linked social / SSO identity, MFA factor, any
+  profile field) is refused with 403 `auth.forbidden` at the commit point, so whoever holds the
+  public code cannot attach anything to the account. Never enable the account center (Account
+  API) while a test account is configured: its fresh sign-in counts as identity-verified there.
+- The limit is per process and per tenant: anyone can spend it (by asking for codes for the test
+  address) and lock auditors out for up to an hour. Acceptable for an audit account; raise
+  `TEST_ACCOUNT_MAX_PER_HOUR` or turn the account off if it is abused.
+- A fixed code is never emailed (the address has no inbox to read; no SES bounces). Logto's own
+  expiry, retry limit and audit log still apply. Every fixed code issued and verified writes one
+  `[test-account]` log line (type and user id only).
+- Tests: `packages/core/src/libraries/test-account.test.ts` (each fence, the limiter, and the
+  passcode library end to end: fixed code not sent; reset, email change and other users get
+  normal emailed codes).
+
 ## Upstream pin
 
 Recorded in [`fork/UPSTREAM_REF`](UPSTREAM_REF):

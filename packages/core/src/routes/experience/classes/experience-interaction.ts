@@ -33,6 +33,7 @@ import { conditional, trySafe } from '@silverhand/essentials';
 import { z } from 'zod';
 
 import RequestError from '#src/errors/RequestError/index.js';
+import { assertTestAccountReadOnly } from '#src/libraries/test-account.js';
 import { buildUserPasswordPayload } from '#src/libraries/user.utils.js';
 import { type LogEntry } from '#src/middleware/koa-audit-log.js';
 import { getClientIdentifierPayload } from '#src/oidc/cimd/index.js';
@@ -1225,6 +1226,12 @@ export default class ExperienceInteraction {
     const userMfaVerifications = this.mfa.toUserMfaVerifications();
     const { mfaVerifications } = userMfaVerifications;
 
+    // AtomiCloud fork: the fixed-code test account is read-only from sign-in (libraries/test-account.ts)
+    assertTestAccountReadOnly(
+      user,
+      Object.keys(this.profile.data).length > 0 || mfaVerifications.length > 0
+    );
+
     // Update user profile
     const updatedUser = await userQueries.updateUserById(user.id, {
       ...rest,
@@ -1603,6 +1610,9 @@ export default class ExperienceInteraction {
     if (Object.keys(established).length === 0) {
       return;
     }
+
+    // AtomiCloud fork: the fixed-code test account is read-only from sign-in (libraries/test-account.ts)
+    assertTestAccountReadOnly(user, true);
 
     // Revalidate what is about to be written, exactly as `submit()` does: everything here was
     // staged by an earlier request, so an identifier can have been taken by another account, or a
