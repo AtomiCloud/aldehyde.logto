@@ -1,6 +1,7 @@
 @use '@/shared/scss/underscore' as _;
 
 .loadingIcon {
+  --loader-sky: #2bb7e3;
   width: 24px;
   height: 24px;
   flex-shrink: 0;
@@ -14,6 +15,7 @@
 }
 
 :global(html[data-theme='dark']) .loadingIcon {
+  --loader-sky: #5bd3f5;
   color: #f7f0e3;
 }
 

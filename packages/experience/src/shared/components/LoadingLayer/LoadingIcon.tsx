@@ -43,7 +43,7 @@ const LoadingIcon = ({ className, size = 'inline' }: Props) => (
       <path
         className={classNames(styles.sea, styles.back)}
         d={back}
-        fill="#85cddd"
+        fill="var(--loader-sky)"
         fillOpacity={0.25}
       />
     )}
@@ -58,7 +58,7 @@ const LoadingIcon = ({ className, size = 'inline' }: Props) => (
     <g className={styles.sea}>
       <path
         d={sea}
-        fill={size === 'section' ? '#85cddd' : 'currentColor'}
+        fill={size === 'section' ? 'var(--loader-sky)' : 'currentColor'}
         fillOpacity={size === 'section' ? 0.45 : 0.2}
       />
       <path
