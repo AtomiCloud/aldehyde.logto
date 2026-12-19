@@ -23,9 +23,8 @@
 #   rebase-exercise       disposable v1.41.0 -> v1.46.0 functional-patch replay
 #                         with the real-Postgres harness green
 #   image                 gated multi-arch (amd64+arm64) publication of the
-#                         deterministic `1.46.0` tag (derived from the upstream
-#                         pin, matching the chart's immutable reference) plus a
-#                         reported digest; cannot push until every gate succeeds
+#                         commit-specific tags plus a reported digest; the bare
+#                         upstream version moves only on explicit releases
 
 name: Atomi product
 
@@ -36,6 +35,11 @@ on:
   pull_request:
     branches: [aldehyde]
   workflow_dispatch:
+    inputs:
+      publish_release_tag:
+        description: "Also update the bare upstream version tag (release from aldehyde only)"
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -191,31 +195,30 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      # The chart pins `ghcr.io/atomicloud/aldehyde.logto:1.46.0`. Derive that exact tag from
-      # the pinned upstream ref in fork/UPSTREAM_REF so the published tag and the chart pin
-      # can never drift apart. NOTE: the version tag is re-published by every push to
-      # `aldehyde` on the same pin; for an immutable reference pin the digest reported below
-      # (or the `sha-<commit>` tag).
-      - name: Derive the deterministic product version from the upstream pin
+      # Branch pushes publish only commit-specific tags. Updating the legacy bare
+      # version requires an explicit release tag push or dispatch from aldehyde.
+      - name: Derive the product version and commit-specific tag
         id: ver
         run: |
           set -euo pipefail
           # shellcheck disable=SC1091
           . fork/UPSTREAM_REF
           version="${UPSTREAM_REF#refs/tags/v}"   # refs/tags/v1.46.0 -> 1.46.0
-          [ -n "$version" ] || { echo "could not derive version from UPSTREAM_REF" >&2; exit 1; }
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "UPSTREAM_REF must pin a bare version" >&2; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "Publishing deterministic tag: ${REGISTRY_IMAGE}:$version" >> "$GITHUB_STEP_SUMMARY"
+          echo "fork_tag=${version}-atomi.${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
       - name: Docker meta
         id: meta
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.REGISTRY_IMAGE }}
-          # `1.46.0` is the deterministic chart-pinned tag; `sha-<sha>` gives a
-          # per-commit handle for traceability. No moving branch/pr tags.
+          # A merge cannot move the bare tag pinned by existing deployments.
           tags: |
-            type=raw,value=${{ steps.ver.outputs.version }}
+            type=raw,value=${{ steps.ver.outputs.fork_tag }}
             type=sha,format=long
+            type=raw,value=${{ steps.ver.outputs.version }},enable=${{ (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.publish_release_tag && github.ref == 'refs/heads/aldehyde') }}
+          flavor: |
+            latest=false
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
       - name: Set up Docker Buildx
@@ -245,7 +248,7 @@ jobs:
         if: github.event_name != 'pull_request'
         run: |
           set -euo pipefail
-          version='${{ steps.ver.outputs.version }}'
+          version='${{ steps.ver.outputs.fork_tag }}'
           digest='${{ steps.build.outputs.digest }}'
           {
             echo "## Published product image"
@@ -255,10 +258,15 @@ jobs:
             echo "| tag | \`${REGISTRY_IMAGE}:${version}\` |"
             echo "| digest | \`${digest}\` |"
             echo "| pin-by-digest | \`${REGISTRY_IMAGE}@${digest}\` |"
+            echo ""
+            echo "Published tags:"
+            printf '%s\n' "$PUBLISHED_TAGS"
           } >> "$GITHUB_STEP_SUMMARY"
           # Also emit a machine-readable artifact the chart automation can consume.
           printf '{"image":"%s","tag":"%s","digest":"%s"}\n' \
             "${REGISTRY_IMAGE}" "${version}" "${digest}" > published-image.json
+        env:
+          PUBLISHED_TAGS: ${{ steps.meta.outputs.tags }}
       - name: Upload the published-image reference
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
