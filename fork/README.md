@@ -86,6 +86,33 @@ product-image SIT models it with a writable tmpfs at that path for both the sche
 seed and the long-lived server. The consuming chart MUST provide the equivalent
 writable mount.
 
+## Image publication and release tags
+
+Every gated push to `aldehyde` publishes only commit-specific image tags:
+`sha-<full commit SHA>` and `1.46.0-atomi.<full commit SHA>` (with the version
+derived from `fork/UPSTREAM_REF`). It does **not** update the bare `1.46.0` tag
+used by existing deployments. Merging a fork patch therefore requires an explicit
+image-reference change before an existing deployment consumes it.
+
+Publication is serialized per commit. If either commit-specific tag already
+exists, its digest is reused without rebuilding or replacing that tag; a missing
+alias is restored from the existing digest. Conflicting existing digests and
+registry errors fail closed. This keeps reruns from changing an image because of
+new build timestamps or base-image updates.
+
+The bare upstream-version tag is updated only by pushing a release tag matching
+`v*.*.*-atomi*` or `atomi-*`. A release promotes the commit's existing digest;
+it builds once first only if that commit has never been published. All publication
+still waits for every product gate; no `latest` tag is published. Manual dispatch
+is unavailable because GitHub requires the workflow on the repository's default
+branch (`master`), while this fork workflow lives on `aldehyde`. The workflow
+summary lists the tags and digest, and the `published-image` artifact identifies
+the commit-specific fork tag.
+
+To deploy a fork build with the consuming chart, set `image.tag` to one of its
+commit-specific tags and `image.alterationTarget` to the bare upstream version
+(for example `1.46.0`). Prefer pinning the reported digest where supported.
+
 ## Monthly rebase
 
 The fork is rebased onto the newest upstream stable tag once a month using
@@ -136,7 +163,7 @@ CI is [`.github/workflows/atomi-product.yml`](../.github/workflows/atomi-product
 | that check is not vacuous | same tree with only the page patch reverted must show the signature on both pages | `no-signature-planted` job |
 | account-center branding unit test | upstream jest test, updated to expect no signature | `patch-quality` job |
 | old-pin to current-pin monthly replay | disposable `v1.41.0 -> v1.46.0` rebase + harness | `rebase-exercise` job |
-| multi-arch image (amd64 + arm64), deterministic `1.46.0` tag + digest | gated `docker/build-push-action` after every preceding job | `image` job |
+| multi-arch image (amd64 + arm64), commit-specific tags + digest; bare version only on explicit release | gated `docker/build-push-action` after every preceding job | `image` job |
 
 `jwt-customizer` and `magic-link` remain unmodified upstream features. The fork
 nevertheless gates both against every built product image because they are
