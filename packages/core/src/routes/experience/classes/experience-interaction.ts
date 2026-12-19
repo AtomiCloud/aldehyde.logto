@@ -1611,6 +1611,9 @@ export default class ExperienceInteraction {
       return;
     }
 
+    // AtomiCloud fork: the fixed-code test account is read-only from sign-in (libraries/test-account.ts)
+    assertTestAccountReadOnly(user, true);
+
     // Revalidate what is about to be written, exactly as `submit()` does: everything here was
     // staged by an earlier request, so an identifier can have been taken by another account, or a
     // factor disabled, in between; a duplicate identifier fails with the 422 the API promises
