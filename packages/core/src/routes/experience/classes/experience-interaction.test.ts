@@ -423,6 +423,43 @@ describe('ExperienceInteraction class', () => {
   });
 
   describe('sign-in submission', () => {
+    describe('AtomiCloud fork: the fixed-code test account is read-only from sign-in', () => {
+      const testAccount = { ...mockUser, customData: { testAccount: true } };
+      const attackerGoogle = { socialIdentity: { target: 'google', userInfo: { id: 'attacker' } } };
+
+      it('signs the test account in when nothing is written', async () => {
+        const { experienceInteraction, signInUserQueries } = createSignInInteraction({
+          user: testAccount,
+        });
+
+        await experienceInteraction.submit();
+
+        expect(signInUserQueries.updateUserById).toHaveBeenCalled();
+      });
+
+      it('refuses a sign-in that would link a social identity to the test account', async () => {
+        const { experienceInteraction, signInUserQueries } = createSignInInteraction({
+          user: testAccount,
+        });
+        experienceInteraction.profile.unsafeSet(attackerGoogle);
+
+        await expect(experienceInteraction.submit()).rejects.toMatchObject({
+          code: 'auth.forbidden',
+          status: 403,
+        });
+        expect(signInUserQueries.updateUserById).not.toHaveBeenCalled();
+      });
+
+      it('still lets any other user link a social identity at sign-in', async () => {
+        const { experienceInteraction, signInUserQueries } = createSignInInteraction();
+        experienceInteraction.profile.unsafeSet(attackerGoogle);
+
+        await experienceInteraction.submit();
+
+        expect(signInUserQueries.updateUserById).toHaveBeenCalled();
+      });
+    });
+
     it('runs PostSignIn action before provider interaction result', async () => {
       const { experienceInteraction, provider, runAction, runActionHandler, getUserContext } =
         createSignInInteraction();

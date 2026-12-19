@@ -2,10 +2,12 @@ import { TemplateType } from '@logto/connector-kit';
 import { type Passcode, type User } from '@logto/schemas';
 
 import { mockSignInExperience, mockUser } from '#src/__mocks__/index.js';
+import RequestError from '#src/errors/RequestError/index.js';
 import { MockQueries } from '#src/test-utils/tenant.js';
 
 import { createPasscodeLibrary } from './passcode.js';
 import {
+  assertTestAccountReadOnly,
   createTestAccountGate,
   defaultTestAccountMaxPerHour,
   fixedTestAccountCode,
@@ -97,17 +99,15 @@ describe('createTestAccountGate', () => {
     expect(find).not.toHaveBeenCalled();
   });
 
-  it('matches SignIn and MfaVerification for the flagged user, any case', async () => {
+  it('matches SignIn for the flagged user, any case', async () => {
     const gate = createTestAccountGate(config, async () => flaggedUser, { logger: quiet });
     await expect(
       gate.shouldUseFixedCode(TemplateType.SignIn, { email: 'AUDIT@snatcherseal.com' })
     ).resolves.toBe(true);
-    await expect(
-      gate.shouldUseFixedCode(TemplateType.MfaVerification, { email: testEmail })
-    ).resolves.toBe(true);
   });
 
   it.each([
+    TemplateType.MfaVerification,
     TemplateType.Register,
     TemplateType.ForgotPassword,
     TemplateType.BindNewIdentifier,
@@ -246,5 +246,28 @@ describe('passcode library with the test account', () => {
     expect(passcode.code === fixedTestAccountCode).toBe(false);
     await sendPasscode(passcode);
     expect(sendMessage).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('assertTestAccountReadOnly', () => {
+  it('refuses any profile or MFA write to the flagged test account', () => {
+    expect(() => {
+      assertTestAccountReadOnly(flaggedUser, true);
+    }).toMatchError(new RequestError({ code: 'auth.forbidden', status: 403 }));
+  });
+
+  it('lets the flagged test account sign in when nothing is written', () => {
+    expect(() => {
+      assertTestAccountReadOnly(flaggedUser, false);
+    }).not.toThrow();
+  });
+
+  it('never affects other users', () => {
+    expect(() => {
+      assertTestAccountReadOnly(unflaggedUser, true);
+    }).not.toThrow();
+    expect(() => {
+      assertTestAccountReadOnly({ customData: { testAccount: 'true' } }, true);
+    }).not.toThrow();
   });
 });

@@ -339,6 +339,31 @@ describe('submit action', () => {
     expect(ctx.appendDataHookContext).not.toBeCalled();
   });
 
+  it('AtomiCloud fork: refuses a sign-in that would add profile data to the test account', async () => {
+    getLogtoConnectorById.mockResolvedValueOnce({
+      metadata: { target: 'logto' },
+      dbEntry: { syncProfile: false },
+    });
+    userQueries.findUserById.mockResolvedValueOnce({
+      identities: {},
+      mfaVerifications: [],
+      customData: { testAccount: true },
+    });
+
+    const interaction: VerifiedSignInInteractionResult = {
+      event: InteractionEvent.SignIn,
+      accountId: 'foo',
+      profile: { connectorId: 'logto', password: 'password' },
+      identifiers,
+    };
+
+    await expect(submitInteraction(interaction, ctx, tenant)).rejects.toMatchObject({
+      code: 'auth.forbidden',
+      status: 403,
+    });
+    expect(updateUserById).not.toHaveBeenCalled();
+  });
+
   it('sign-in with new profile', async () => {
     getLogtoConnectorById.mockResolvedValueOnce({
       metadata: { target: 'logto' },

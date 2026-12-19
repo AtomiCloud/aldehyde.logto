@@ -35,6 +35,7 @@ import { z } from 'zod';
 
 import RequestError from '#src/errors/RequestError/index.js';
 import { isMfaRequiredByUser } from '#src/libraries/sign-in-experience/mfa-policy.js';
+import { assertTestAccountReadOnly } from '#src/libraries/test-account.js';
 import { buildUserPasswordPayload } from '#src/libraries/user.utils.js';
 import { type LogEntry } from '#src/middleware/koa-audit-log.js';
 import { getClientIdentifierPayload } from '#src/oidc/cimd/index.js';
@@ -1225,6 +1226,12 @@ export default class ExperienceInteraction {
     } = this.profile.data;
     const userMfaVerifications = this.mfa.toUserMfaVerifications();
     const { mfaVerifications } = userMfaVerifications;
+
+    // AtomiCloud fork: the fixed-code test account is read-only from sign-in (libraries/test-account.ts)
+    assertTestAccountReadOnly(
+      user,
+      Object.keys(this.profile.data).length > 0 || mfaVerifications.length > 0
+    );
 
     // Update user profile
     const updatedUser = await userQueries.updateUserById(user.id, {
