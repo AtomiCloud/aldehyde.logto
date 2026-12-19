@@ -432,6 +432,10 @@ describe('<Profile />', () => {
     expect(refreshUserInfo).not.toHaveBeenCalled();
     expect(setToast).not.toHaveBeenCalled();
 
+    // The shared crop button keeps its busy state for at least 400ms before allowing a retry.
+    await waitFor(() => {
+      expect(getByText('action.save').closest('button')?.disabled).toBe(false);
+    });
     fireEvent.click(getByText('action.save'));
 
     await waitFor(() => {
