@@ -5,6 +5,7 @@ import { type HTMLProps } from 'react';
 import DynamicT from '@/shared/components/DynamicT';
 
 import styles from './index.module.scss';
+import useBusyShown from './use-busy-shown';
 
 export type ButtonType = 'primary' | 'secondary' | 'danger';
 
@@ -37,16 +38,18 @@ const Button = ({
   onClick,
   ...rest
 }: Props) => {
+  const shown = useBusyShown(isLoading);
+
   return (
     <button
-      disabled={isDisabled || isLoading}
-      aria-busy={isLoading || undefined}
+      disabled={isDisabled || shown}
+      aria-busy={shown || undefined}
       className={classNames(
         styles.button,
         styles[type],
         styles[size],
         isDisabled && styles.disabled,
-        isLoading && styles.loading,
+        shown && styles.loading,
         className
       )}
       type={htmlType}
@@ -55,11 +58,11 @@ const Button = ({
     >
       <span className={styles.shine} aria-hidden="true" />
       <span className={styles.content}>
-        <span className={styles.idle} aria-hidden={isLoading || undefined}>
+        <span className={styles.idle} aria-hidden={shown || undefined}>
           {icon && <span className={styles.icon}>{icon}</span>}
           <DynamicT forKey={title} interpolation={i18nProps} />
         </span>
-        <span className={styles.busy} aria-hidden={!isLoading}>
+        <span className={styles.busy} aria-hidden={!shown}>
           <DynamicT forKey="account_center.sessions.loading" />
         </span>
       </span>

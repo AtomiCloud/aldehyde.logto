@@ -1,7 +1,7 @@
 import classNames from 'classnames';
 
 import useConnectors from '@/hooks/use-connectors';
-import { LoadingIcon } from '@/shared/components/LoadingLayer';
+import { LoadingStatus } from '@/shared/components/LoadingLayer';
 
 import styles from './index.module.scss';
 
@@ -20,7 +20,7 @@ const SocialLanding = ({ className, connectorId, isLoading = false }: Props) => 
       <div className={styles.connector}>
         {result ? <img src={getConnectorLogo(result)} alt="logo" /> : connectorId}
       </div>
-      {isLoading && <LoadingIcon />}
+      {isLoading && <LoadingStatus />}
     </div>
   );
 };

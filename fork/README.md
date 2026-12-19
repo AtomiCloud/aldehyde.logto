@@ -18,7 +18,11 @@ is upstream, unmodified, so the monthly rebase stays cheap.
   `account_center.sessions.loading` phrase immediately when busy, with the site's
   sliding words and soft Shimmer sweep. Both labels always occupy one grid cell
   to keep the width stable; busy buttons stay disabled and expose `aria-busy`.
-  Reduced motion uses a still seal and an instant label swap.
+  Words, disabled state and `aria-busy` stay together for at least 400ms, including
+  quick requests. Reduced motion uses a still seal and an instant label swap.
+- Page and social-landing loader wrappers announce localized loading text through
+  `role=status`, while the drawing stays decorative. Social buttons disable from
+  the start of a pending request; social/passkey controls expose `aria-busy`.
 - Focused experience unit tests cover loader variants, shared icon replacement,
   accessible busy labels and duplicate-submit prevention. No new phrases or
   first-paint spinner (the upstream HTML has none) are introduced.

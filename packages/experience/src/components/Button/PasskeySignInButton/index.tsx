@@ -68,6 +68,7 @@ const PasskeySignInButton = () => {
   return (
     <button
       disabled={isDisabled && !isPreview}
+      aria-busy={isSubmitting || isPreparing || isPasskeyFlowProcessing || undefined}
       className={classNames(
         buttonStyles.button,
         buttonStyles.secondary,
