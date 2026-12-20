@@ -1,12 +1,11 @@
 import classNames from 'classnames';
 import type { TFuncKey } from 'i18next';
 import { type HTMLProps } from 'react';
-import { useDebouncedLoader } from 'use-debounced-loader';
 
 import DynamicT from '@/shared/components/DynamicT';
 
-import RotatingRingIcon from './RotatingRingIcon';
 import styles from './index.module.scss';
+import useBusyShown from './use-busy-shown';
 
 export type ButtonType = 'primary' | 'secondary' | 'danger';
 
@@ -33,38 +32,40 @@ const Button = ({
   title,
   i18nProps,
   className,
+  disabled = false,
   isDisabled = false,
   isLoading = false,
   icon,
   onClick,
   ...rest
 }: Props) => {
-  const isLoadingActive = useDebouncedLoader(isLoading, 300);
+  const shown = useBusyShown(isLoading);
 
   return (
     <button
-      disabled={isDisabled || isLoading}
+      {...rest}
+      disabled={disabled || isDisabled || shown}
+      aria-busy={shown || undefined}
       className={classNames(
         styles.button,
         styles[type],
         styles[size],
-        isDisabled && styles.disabled,
-        isLoading && styles.loading,
-        isLoadingActive && styles.loadingActive,
+        (disabled || isDisabled) && styles.disabled,
+        shown && styles.loading,
         className
       )}
       type={htmlType}
       onClick={onClick}
-      {...rest}
     >
-      <span
-        className={classNames(
-          styles.content,
-          (isLoadingActive || Boolean(icon)) && styles.iconVisible
-        )}
-      >
-        <span className={styles.icon}>{isLoadingActive ? <RotatingRingIcon /> : icon}</span>
-        <DynamicT forKey={title} interpolation={i18nProps} />
+      <span className={styles.shine} aria-hidden="true" />
+      <span className={styles.content}>
+        <span className={styles.idle} aria-hidden={shown || undefined}>
+          {icon && <span className={styles.icon}>{icon}</span>}
+          <DynamicT forKey={title} interpolation={i18nProps} />
+        </span>
+        <span className={styles.busy} aria-hidden={!shown}>
+          <DynamicT forKey="account_center.sessions.loading" />
+        </span>
       </span>
     </button>
   );

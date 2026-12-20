@@ -7,6 +7,7 @@ import {
 } from '@logto/schemas';
 import { assert } from '@silverhand/essentials';
 import { act, fireEvent, waitFor, within } from '@testing-library/react';
+import { t } from 'i18next';
 import { HTTPError } from 'ky';
 
 import ConfirmModalProvider from '@/Providers/ConfirmModalProvider';
@@ -467,14 +468,8 @@ describe('<VerificationCode />', () => {
     it('prompts the terms agreement before creating the account under `ManualRegistrationOnly`', async () => {
       const termsDialog = await reachTermsDialog(emailIdentifier);
 
-      /**
-       * The dialog contains an icon-only close button, a cancel button, and the confirm (agree)
-       * button. Select the confirm button by excluding the icon-only and cancel buttons, so the
-       * test does not depend on button ordering.
-       */
-      const agreeButton = Array.from(termsDialog.querySelectorAll('button')).find(
-        (button) => button.textContent && button.textContent !== 'action.cancel'
-      );
+      // Select the idle label; raw textContent also contains Shimmer's hidden busy words.
+      const agreeButton = within(termsDialog).getByText(t('action.agree')).closest('button');
       assert(agreeButton, new Error('agree button not found'));
       await act(async () => {
         fireEvent.click(agreeButton);

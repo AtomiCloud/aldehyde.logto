@@ -1,10 +1,10 @@
 # AtomiCloud product CI for the aldehyde.logto fork.
 #
 # This is fork-owned and separate from upstream's release.yml (which pushes to
-# Logto's own registries via their private Depot project). It gates the fork's
-# two functional patches — the logto-operator boot-seed and the page-only
-# "Powered by Logto" removal — and publishes a multi-arch product image to the
-# AtomiCloud registry.
+# Logto's own registries via their private Depot project). It gates the
+# logto-operator boot-seed, the page-only
+# "Powered by Logto" removal and branded experience loaders — and publishes a
+# multi-arch product image to the AtomiCloud registry.
 #
 # Gates:
 #   patch-quality        lint + type-aware build of both patched packages
@@ -68,8 +68,21 @@ jobs:
           pnpm --filter @logto/account exec eslint src/App.branding.test.tsx
           pnpm --filter @logto/experience exec tsc --noEmit
           pnpm --filter @logto/account exec tsc --noEmit
-      - name: Account center branding test (signature never drawn)
-        run: pnpm --filter @logto/account exec jest src/App.branding.test.tsx
+      - name: Account center branding and shared avatar loading tests
+        run: pnpm --filter @logto/account exec jest --runInBand src/App.branding.test.tsx src/pages/Profile/index.test.tsx
+      - name: Branded experience loaders and busy buttons
+        run: |
+          pnpm --filter @logto/experience exec eslint \
+            src/shared/components/LoadingLayer src/shared/components/Button src/components/Button \
+            src/containers/SocialLanding src/pages/Continue/ExtraProfileForm/index.tsx \
+            src/pages/Continue/ExtraProfileForm/sad-path.test.tsx --ext .ts,.tsx
+          pnpm --filter @logto/experience exec stylelint src/shared/components/LoadingLayer/index.module.scss src/shared/components/Button/index.module.scss src/shared/components/Button/RotatingRingIcon.module.scss
+          pnpm --filter @logto/experience exec jest --runInBand \
+            src/shared/components/LoadingLayer/index.test.tsx src/shared/components/Button/index.test.tsx \
+            src/shared/components/Button/use-busy-shown.concurrent.test.tsx \
+            src/components/Button/SocialLinkButton.test.tsx src/components/Button/PasskeySignInButton/index.test.tsx \
+            src/containers/VerificationCode/index.test.tsx src/pages/SocialLanding/index.test.tsx \
+            src/pages/Continue/ExtraProfileForm/sad-path.test.tsx
 
   boot-seed-integration:
     runs-on: ubuntu-latest
