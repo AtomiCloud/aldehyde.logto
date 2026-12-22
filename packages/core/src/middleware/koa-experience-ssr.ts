@@ -5,6 +5,7 @@ import type { MiddlewareType } from 'koa';
 import { readOptionalTheme } from '#src/oidc/utils.js';
 import type Libraries from '#src/tenants/Libraries.js';
 import type Queries from '#src/tenants/Queries.js';
+import { readExperienceBrand } from '#src/utils/experience-brand.js';
 import { getExperienceLanguage } from '#src/utils/i18n.js';
 
 import { type WithI18nContext } from './koa-i18next.js';
@@ -40,7 +41,8 @@ const serializeSsrData = (data: SsrData): string =>
  */
 export default function koaExperienceSsr<StateT, ContextT extends WithI18nContext>(
   libraries: Libraries,
-  queries: Queries
+  queries: Queries,
+  brand = readExperienceBrand(process.env)
 ): MiddlewareType<StateT, ContextT> {
   return async (ctx, next) => {
     await next();
@@ -106,6 +108,7 @@ export default function koaExperienceSsr<StateT, ContextT extends WithI18nContex
       ssrPlaceholder,
       () =>
         `Object.freeze(${serializeSsrData({
+          ...(brand && { brand }),
           signInExperience: {
             ...pick(logtoUiCookie, 'appId', 'organizationId'),
             theme: readOptionalTheme(logtoUiCookie.theme),

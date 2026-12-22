@@ -34,7 +34,24 @@
   white-space: nowrap;
 }
 
+.upstreamLoadingIcon {
+  color: var(--color-type-primary);
+  animation: rotating 1s steps(12, end) infinite;
+}
+
 .container {
+  width: 60px;
+  height: 60px;
+  border-radius: var(--radius);
+  background-color: var(--color-bg-toast);
+  @include _.flex-column;
+
+  .upstreamLoadingIcon {
+    color: var(--color-static-dark-type-primary);
+  }
+}
+
+.brandContainer {
   width: 80px;
   height: 80px;
   border-radius: 50%;
@@ -59,10 +76,6 @@
   .back {
     animation-duration: 2100ms;
     animation-direction: reverse;
-  }
-
-  .upstreamLoadingIcon {
-    animation: rotating 1s steps(12, end) infinite;
   }
 }
 

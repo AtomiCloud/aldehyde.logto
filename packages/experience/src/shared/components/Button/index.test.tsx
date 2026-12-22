@@ -7,6 +7,11 @@ import Button from '.';
 
 jest.useFakeTimers();
 
+const setBrand = (brand?: 'snatcherseal') => {
+  // eslint-disable-next-line @silverhand/fp/no-mutation -- tests stage the SSR global
+  window.logtoSsr = { brand } as unknown as typeof logtoSsr;
+};
+
 afterEach(() => {
   jest.clearAllTimers();
 });
@@ -20,7 +25,37 @@ beforeAll(async () => {
   });
 });
 
+describe('Upstream button without a brand', () => {
+  beforeEach(() => {
+    setBrand();
+  });
+
+  it('keeps its title and shows the ring, with the same guard against a second submit', () => {
+    const onClick = jest.fn();
+    const { container, getByRole, queryByText, rerender } = render(
+      <Button title="action.sign_in" onClick={onClick} />
+    );
+    rerender(<Button isLoading title="action.sign_in" onClick={onClick} />);
+    act(() => {
+      jest.advanceTimersByTime(300);
+    });
+
+    const button = getByRole('button', { name: /Sign in/ });
+    expect(queryByText('Loading...')).toBeNull();
+    expect(container.querySelector('.shine')).toBeNull();
+    expect(container.querySelector('.iconVisible svg')).not.toBeNull();
+    expect(button.classList.contains('loadingActive')).toBe(true);
+    expect(button.getAttribute('aria-busy')).toBe('true');
+    fireEvent.click(button);
+    expect(onClick).not.toHaveBeenCalled();
+  });
+});
+
 describe('Shimmer button', () => {
+  beforeEach(() => {
+    setBrand('snatcherseal');
+  });
+
   it('never enables between a fast response and the minimum busy hold', () => {
     const onCommit = jest.fn();
     const FastResponse = () => {
