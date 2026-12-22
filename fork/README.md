@@ -7,13 +7,32 @@ This repository is a **pinned, CI-tested fork** of upstream
 functional patches** on top of a tracked upstream tag. Everything else in the tree
 is upstream, unmodified, so the monthly rebase stays cheap.
 
-## Functional patch 3: SnatcherSeal loaders and Shimmer busy buttons
+## Functional patch 3: per-product loaders and busy buttons
+
+`ATOMI_EXPERIENCE_BRAND` picks the look of the loaders and busy buttons on the sign-in and account
+pages, per deployment. It changes art and colours only.
+
+| value | look |
+| --- | --- |
+| unset or empty | upstream Logto: its spinner, ring and button titles |
+| `snatcherseal` | the seal loader and Shimmer busy buttons, described below |
+| anything else | upstream Logto, plus one warning per tenant start |
+
+- Core reads it in [`utils/experience-brand.ts`](../packages/core/src/utils/experience-brand.ts) and
+  sends it to both pages as `brand` in the SSR data; the pages read it through
+  `experience/src/shared/utils/experience-brand.ts`.
+- To add a product: add its name to `experienceBrands` in `packages/schemas/src/types/ssr.ts`, then
+  its drawing to `LoadingLayer/LoadingIcon`.
+- Every look keeps the same busy guard: no second submit, `aria-busy`, and a 400ms minimum hold.
+- **Upgrading SnatcherSeal:** set `ATOMI_EXPERIENCE_BRAND=snatcherseal` in the same rollout as the
+  first image with this setting, or its pages fall back to the upstream look.
+
+### The `snatcherseal` look
 
 - Experience `LoadingLayer/LoadingIcon` draws nitrite.argon's seal bobbing on a
   rolling wave, with bundled 48/96px portraits, navy ink in light mode and cream
   in dark mode. `Button/RotatingRingIcon` delegates to it, covering social,
-  passkey and avatar controls without changing their callers. Both original
-  upstream icons remain named exports for rebases.
+  passkey and avatar controls without changing their callers.
 - The shared `Button` swaps its idle label for the existing localized
   `account_center.sessions.loading` phrase immediately when busy, with the site's
   sliding words and soft Shimmer sweep. Both labels always occupy one grid cell

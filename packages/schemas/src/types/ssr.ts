@@ -6,9 +6,18 @@ import { type FullSignInExperience } from './sign-in-experience.js';
 import { type Theme } from './theme.js';
 
 /**
+ * AtomiCloud fork: the products that have their own sign-in loader and busy-button look. Core reads
+ * the choice from `ATOMI_EXPERIENCE_BRAND`; without one, the pages look like upstream Logto.
+ */
+export const experienceBrands = Object.freeze(['snatcherseal'] as const);
+
+export type ExperienceBrand = (typeof experienceBrands)[number];
+
+/**
  * The server-side rendering data type for **experience**.
  */
 export type SsrData = {
+  brand?: ExperienceBrand;
   signInExperience: {
     appId?: string;
     organizationId?: string;
@@ -29,6 +38,7 @@ export type SsrData = {
 export type AccountCenterSsrSignInExperience = Pick<SignInExperience, 'color'>;
 
 export type AccountCenterSsrData = {
+  brand?: ExperienceBrand;
   signInExperience: {
     data: AccountCenterSsrSignInExperience;
   };

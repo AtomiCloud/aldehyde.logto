@@ -1,5 +1,30 @@
 @use '@/shared/scss/underscore' as _;
 
+// The upstream look, for deployments without a product brand.
+.upstreamContent {
+  position: relative;
+  transition: padding-inline-start 0.2s ease;
+
+  .icon {
+    font-size: 0;
+    line-height: normal;
+    position: absolute;
+    pointer-events: none;
+    inset-inline-start: 0;
+    opacity: 0%;
+    transition: opacity 0.2s ease;
+  }
+
+  &.iconVisible {
+    padding-inline-start: _.unit(7);
+
+    .icon {
+      inset-inline-start: 0;
+      opacity: 100%;
+    }
+  }
+}
+
 .button {
   position: relative;
   @include _.flex-row;
