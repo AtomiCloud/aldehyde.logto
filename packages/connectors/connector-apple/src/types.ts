@@ -2,6 +2,11 @@ import { z } from 'zod';
 
 export const appleConfigGuard = z.object({
   clientId: z.string(),
+  /**
+   * More app IDs (bundle IDs or Services IDs) whose ID tokens are accepted, besides `clientId`.
+   * The Admin Console's JSON editor saves an unset field as `{}`, which means no extra IDs.
+   */
+  clientIds: z.union([z.array(z.string()), z.object({}).strict()]).optional(),
   scope: z.string().optional(),
 });
 

@@ -37,6 +37,16 @@ export const defaultMetadata: ConnectorMetadata = {
         "The Services ID identifier registered in your Apple Developer account. This is not your app's App ID (bundle ID); using the App ID here makes Apple reject the sign-in request with an `invalid_client` error.",
     },
     {
+      key: 'clientIds',
+      type: ConnectorConfigFormItemType.Json,
+      required: false,
+      label: 'Additional app IDs',
+      defaultValue: [],
+      placeholder: '["com.your-company.your-app"]',
+      tooltip:
+        'Optional JSON array of more App IDs (bundle IDs) or Services IDs. Logto also accepts Apple ID tokens issued to these apps, e.g. from native sign-in on iOS. The Services ID above is always accepted.',
+    },
+    {
       key: 'scope',
       type: ConnectorConfigFormItemType.MultilineText,
       required: false,

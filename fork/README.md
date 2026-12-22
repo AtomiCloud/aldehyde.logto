@@ -3,9 +3,27 @@
 > Independent fork; not affiliated with or endorsed by Silverhand Inc. / Logto.
 
 This repository is a **pinned, CI-tested fork** of upstream
-[logto-io/logto](https://github.com/logto-io/logto) carrying exactly **four
+[logto-io/logto](https://github.com/logto-io/logto) carrying exactly **five
 functional patches** on top of a tracked upstream tag. Everything else in the tree
 is upstream, unmodified, so the monthly rebase stays cheap.
+
+## Functional patch 5: Apple connector accepts a list of app IDs
+
+One Logto can accept Apple ID tokens from several apps (bundle IDs and Services IDs), for
+example one shared DurianCloud Logto behind many native apps.
+
+- Code: [`packages/connectors/connector-apple/src`](../packages/connectors/connector-apple/src).
+  The config gains an optional `clientIds` (a JSON array of strings), shown in the Admin Console
+  as "Additional app IDs". The console saves an unset JSON field as `{}`, which means no extra IDs.
+- The ID-token audience check passes when `aud` is `clientId` or any entry in `clientIds`. The
+  signature, issuer and nonce checks, the email taken only from the signed token, and the
+  authorization URI (still `clientId`) are unchanged. With `clientIds` empty or unset, the check is
+  exactly upstream's.
+- Configuration decides which apps are allowed. There is no "Logto app → allowed bundle IDs"
+  mapping yet.
+- Tests: `packages/connectors/connector-apple/src/index.test.ts` signs real ID tokens and verifies
+  them with jose: `aud` = `clientId` passes, `aud` in `clientIds` passes, an unlisted `aud` fails,
+  and empty, unset or `{}` `clientIds` behave as before.
 
 ## Functional patch 3: SnatcherSeal loaders and Shimmer busy buttons
 
