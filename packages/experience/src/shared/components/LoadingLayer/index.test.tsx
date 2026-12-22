@@ -5,13 +5,43 @@ import RotatingRingIcon from '@/shared/components/Button/RotatingRingIcon';
 
 import LoadingLayer, { LoadingIcon, LoadingStatus } from '.';
 
+const setBrand = (brand?: 'snatcherseal') => {
+  // eslint-disable-next-line @silverhand/fp/no-mutation -- tests stage the SSR global
+  window.logtoSsr = { brand } as unknown as typeof logtoSsr;
+};
+
 beforeAll(async () => {
   await setupI18nForTesting({
     translation: { account_center: { sessions: { loading: 'Loading...' } } },
   });
 });
 
-describe('Brand loaders', () => {
+describe('Upstream loaders without a brand', () => {
+  beforeEach(() => {
+    setBrand();
+  });
+
+  it('draws the upstream spinner in the layer and the ring entry point', () => {
+    const { container, getByRole } = render(
+      <>
+        <LoadingLayer />
+        <RotatingRingIcon />
+      </>
+    );
+
+    expect(container.querySelector('[data-brand-loader]')).toBeNull();
+    expect(container.querySelector('image')).toBeNull();
+    expect(container.querySelector('.upstreamLoadingIcon')).not.toBeNull();
+    expect(getByRole('status').classList.contains('container')).toBe(true);
+    expect(getByRole('status').textContent).toContain('Loading...');
+  });
+});
+
+describe('SnatcherSeal loaders', () => {
+  beforeEach(() => {
+    setBrand('snatcherseal');
+  });
+
   it('uses a decorative seal and wave for inline loaders', () => {
     const { container } = render(<LoadingIcon className="custom-loader" />);
     const loader = container.querySelector('[data-brand-loader="inline"]');

@@ -1,11 +1,15 @@
 import Ring from '@/assets/icons/loading-ring.svg?react';
 import LoadingIcon from '@/shared/components/LoadingLayer/LoadingIcon';
+import { getExperienceBrand } from '@/shared/utils/experience-brand';
 
 import RotatingRingIconStyles from './RotatingRingIcon.module.scss';
 
-export const UpstreamRotatingRingIcon = () => <Ring className={RotatingRingIconStyles.icon} />;
-
 // Social, passkey and avatar controls already share this entry point.
-const RotatingRingIcon = () => <LoadingIcon className={RotatingRingIconStyles.brandIcon} />;
+const RotatingRingIcon = () =>
+  getExperienceBrand() ? (
+    <LoadingIcon className={RotatingRingIconStyles.brandIcon} />
+  ) : (
+    <Ring className={RotatingRingIconStyles.icon} />
+  );
 
 export default RotatingRingIcon;

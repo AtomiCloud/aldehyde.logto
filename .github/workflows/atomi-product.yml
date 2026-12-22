@@ -57,9 +57,16 @@ jobs:
       - name: Build patched package and its deps
         run: pnpm --filter "@logto/core..." build
       - name: Lint the fork patch
-        run: pnpm --filter @logto/core exec eslint --ext .ts src/boot-seed src/index.ts
+        run: pnpm --filter @logto/core exec eslint --ext .ts src/boot-seed src/index.ts src/utils/experience-brand.ts src/middleware/koa-experience-ssr.ts src/middleware/koa-account-center-ssr.ts
       - name: Type-check the patched package
         run: pnpm --filter @logto/core build:test
+      - name: Product brand reaches the sign-in and account pages
+        working-directory: packages/core
+        env:
+          NODE_OPTIONS: --experimental-vm-modules --max_old_space_size=4096
+        run: |
+          pnpm exec jest --runInBand build/utils/experience-brand.test.js \
+            build/middleware/koa-experience-ssr.test.js build/middleware/koa-account-center-ssr.test.js
       - name: Build the page-only patch's dependencies
         run: pnpm --filter "@logto/experience^..." --filter "@logto/account^..." build
       - name: Lint and type-check the page-only patch
