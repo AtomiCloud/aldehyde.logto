@@ -57,15 +57,16 @@ jobs:
       - name: Build patched package and its deps
         run: pnpm --filter "@logto/core..." build
       - name: Lint the fork patch
-        run: pnpm --filter @logto/core exec eslint --ext .ts src/boot-seed src/index.ts src/utils/experience-brand.ts src/middleware/koa-experience-ssr.ts src/middleware/koa-account-center-ssr.ts
+        run: pnpm --filter @logto/core exec eslint --ext .ts src/boot-seed src/index.ts src/utils/experience-brand.ts src/utils/experience-loaders.ts src/middleware/koa-experience-ssr.ts src/middleware/koa-account-center-ssr.ts
       - name: Type-check the patched package
         run: pnpm --filter @logto/core build:test
-      - name: Product brand reaches the sign-in and account pages
+      - name: Product brand and loader settings reach the sign-in and account pages
         working-directory: packages/core
         env:
           NODE_OPTIONS: --experimental-vm-modules --max_old_space_size=4096
         run: |
           pnpm exec jest --runInBand build/utils/experience-brand.test.js \
+            build/utils/experience-loaders.test.js \
             build/middleware/koa-experience-ssr.test.js build/middleware/koa-account-center-ssr.test.js
       - name: Build the page-only patch's dependencies
         run: pnpm --filter "@logto/experience^..." --filter "@logto/account^..." build
@@ -81,6 +82,7 @@ jobs:
         run: |
           pnpm --filter @logto/experience exec eslint \
             src/shared/components/LoadingLayer src/shared/components/Button src/components/Button \
+            src/shared/utils/experience-brand.ts src/shared/utils/experience-loaders.ts \
             src/containers/SocialLanding src/pages/Continue/ExtraProfileForm/index.tsx \
             src/pages/Continue/ExtraProfileForm/sad-path.test.tsx --ext .ts,.tsx
           pnpm --filter @logto/experience exec stylelint src/shared/components/LoadingLayer/index.module.scss src/shared/components/Button/index.module.scss src/shared/components/Button/RotatingRingIcon.module.scss

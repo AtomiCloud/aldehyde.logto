@@ -4,6 +4,7 @@ import type { MiddlewareType } from 'koa';
 
 import type Libraries from '#src/tenants/Libraries.js';
 import { readExperienceBrand } from '#src/utils/experience-brand.js';
+import { readExperienceLoaders } from '#src/utils/experience-loaders.js';
 
 import { type WithI18nContext } from './koa-i18next.js';
 
@@ -23,7 +24,8 @@ const accountCenterSsrPlaceholder = '"__LOGTO_ACCOUNT_CENTER_SSR__"';
  */
 export default function koaAccountCenterSsr<StateT, ContextT extends WithI18nContext>(
   libraries: Libraries,
-  brand = readExperienceBrand(process.env)
+  brand = readExperienceBrand(process.env),
+  loaders = readExperienceLoaders(process.env, brand)
 ): MiddlewareType<StateT, ContextT> {
   return async (ctx, next) => {
     await next();
@@ -44,6 +46,7 @@ export default function koaAccountCenterSsr<StateT, ContextT extends WithI18nCon
       accountCenterSsrPlaceholder,
       `Object.freeze(${JSON.stringify({
         ...(brand && { brand }),
+        ...(loaders && { loaders }),
         signInExperience: { data: signInExperience },
       } satisfies AccountCenterSsrData)})`
     );

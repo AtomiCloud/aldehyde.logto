@@ -119,6 +119,30 @@
   background: rgba(91, 211, 245, 6%);
 }
 
+// LazyTax: the same Shimmer in its sky colours (pop #b3e3ff, link #235b82; dark: pop #215078, link
+// #b3e3ff). The primary button sits on the tenant's brand colour, so its sweep is light sky in both.
+.button[data-brand='lazytax'] {
+  &.primary > .shine {
+    --shine: rgba(179, 227, 255, 45%);
+    background: rgba(179, 227, 255, 10%);
+  }
+
+  &.secondary > .shine {
+    --shine: rgba(179, 227, 255, 85%);
+    background: rgba(179, 227, 255, 25%);
+  }
+
+  &.danger > .shine {
+    --shine: rgba(0, 0, 0, 16%);
+    background: none;
+  }
+}
+
+:global(html[data-theme='dark']) .button[data-brand='lazytax'].secondary > .shine {
+  --shine: rgba(179, 227, 255, 28%);
+  background: rgba(179, 227, 255, 6%);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .loading {
     .content {

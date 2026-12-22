@@ -103,6 +103,28 @@ describe('koaExperienceSsr()', () => {
     expect(readSsrData(ctx.body)).toMatchObject({ brand: 'snatcherseal' });
   });
 
+  it('should carry the resolved loaders, and only those, to the page', async () => {
+    const ctx = ctxWithCookie('{}');
+    await koaExperienceSsr(tenant.libraries, tenant.queries, 'lazytax', {
+      page: { animation: 'wisp', size: 120 },
+      section: { animation: 'wisp', size: 64 },
+      button: { animation: 'butterfly', size: 24 },
+    })(ctx, next);
+
+    expect(readSsrData(ctx.body)).toMatchObject({
+      brand: 'lazytax',
+      loaders: { page: { animation: 'wisp', size: 120 }, button: { animation: 'butterfly' } },
+    });
+  });
+
+  it('should carry nothing about loaders for plain upstream Logto', async () => {
+    const ctx = ctxWithCookie('{}');
+    await koaExperienceSsr(tenant.libraries, tenant.queries)(ctx, next);
+
+    expect(readSsrData(ctx.body)).not.toHaveProperty('loaders');
+    expect(readSsrData(ctx.body)).not.toHaveProperty('brand');
+  });
+
   describe('theme override from the flow cookie', () => {
     it('should surface the theme so every page of the flow renders with it', async () => {
       const ctx = ctxWithCookie(JSON.stringify({ appId: 'app_123', theme: Theme.Dark }));
