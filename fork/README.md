@@ -247,7 +247,10 @@ save leaves `custom_data` alone. When the box was edited, Save calls the new
 <the edited text>}`. The database applies it in **one statement** (`update ... where id = ... and
 custom_data = expected`, `jsonb` equality, key order ignored), so of two requests that overlap
 exactly, one wins and the other gets **409** and changes nothing: the Console says so and asks the
-person to reload and edit again. There is no window between a read and the replace. The Loading screen
+person to reload and edit again. There is no window between a read and the replace. The ordinary
+settings are saved first and the custom data edit after them: a refused ordinary setting saves nothing
+at all; if the custom data is then refused (409), the ordinary settings are already saved and the
+message says so. The Loading screen
 section saves through the merge route (`PATCH .../custom-data`, one atomic `||`), so it never
 overwrites another key either, and moves the page's expectation by its own key only (as stored: a
 reset stores `null`, and the expectation keeps that `null`). SAML apps use a different details page that has
