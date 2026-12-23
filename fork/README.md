@@ -98,6 +98,124 @@ deploy time. `ATOMI_EXPERIENCE_APPS` (optional, JSON) maps an application id to 
   [`utils/experience-apps.ts`](../packages/core/src/utils/experience-apps.ts); only checked brand names
   and loader values reach the page, as `brand` and `loaders`.
 
+### The loading screen an app sets for itself (Logto application `custom_data`)
+
+The look of one app can be set at run time, by the app's own record in Logto: nothing in the
+deployment, no restart, no new table or column and no migration (an upstream version still comes in
+as a plain `git merge`). The setting is one key, `loadingScreen`, inside the application's existing
+`custom_data`:
+
+```json
+{
+  "loadingScreen": {
+    "brand": "lazytax",
+    "page": { "animation": "wisp", "size": 96 },
+    "section": { "size": 64 },
+    "button": {
+      "animation": "butterfly",
+      "size": 24,
+      "image": { "src": "https://cdn.example.com/spin.webp", "still": "https://cdn.example.com/spin.png" }
+    }
+  }
+}
+```
+
+Every piece is optional.
+
+| key | value | meaning |
+| --- | --- | --- |
+| `brand` | `"snatcherseal"`, `"lazytax"` or `""` | with a brand the app stands alone: that brand's preset plus its own pieces. `""` is upstream Logto's look. Leave it out and the app keeps the look it would have had (its `ATOMI_EXPERIENCE_APPS` entry, else the deployment default) and changes only its own pieces |
+| `page`, `section`, `button` | object | where the loader is drawn (same types as `ATOMI_EXPERIENCE_LOADERS`) |
+| `<type>.animation` | `upstream`, `seal`, `wisp`, `butterfly` | the drawing |
+| `<type>.size` | whole number, 12 to 240 | the drawing's diameter in pixels |
+| `<type>.image.src` | `https` URL | the app's own picture (animated WebP, GIF, SVG or PNG), drawn instead of the animation |
+| `<type>.image.still` | `https` URL, optional | a still of the same picture for visitors who ask for reduced motion (without one, the picture itself is used) |
+
+**Precedence, per type and per key:** the app's `loadingScreen` > its `ATOMI_EXPERIENCE_APPS` entry >
+the deployment default (`ATOMI_EXPERIENCE_BRAND` and `ATOMI_EXPERIENCE_LOADERS`) > upstream Logto's
+look. The environment variables stay as the fallback only: a deployment that sets nothing in
+`custom_data` (SnatcherSeal's) behaves exactly as before. The picture, when set, is drawn in place of
+the animation; the animation stays underneath as its fallback drawing.
+
+**The exact API call** (Management API, same token as any other call; for the default tenant an M2M
+token for `https://default.logto.app/api`, scope `all`):
+
+```bash
+curl -X PATCH "$ENDPOINT/api/applications/$APP_ID/custom-data" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"loadingScreen":{"brand":"lazytax","page":{"size":120}}}'
+```
+
+- **PATCH merges one level deep** (`custom_data = custom_data || body`, Postgres `jsonb`): the other
+  top-level keys in `custom_data`, such as the operator's ledger `cloud.atomi/last-applied`, are
+  kept. The value of a key you send **replaces** the old value of that key whole, so always send the
+  complete `loadingScreen`. The response is the full merged `custom_data`.
+- **Reset:** `-d '{"loadingScreen":null}'`. A PATCH cannot delete a key, so `null` stays stored; it
+  means "not set" and is read silently.
+- **Do not use `PATCH /api/applications/{id}` with `customData` for this:** that route **replaces**
+  the whole `custom_data` (upstream behaviour; the Console's Settings "Custom data" box uses it). Use the
+  `/custom-data` route above, which merges.
+- **Never send the rest of `custom_data` back.** Send only `loadingScreen`.
+
+**What core does with it:**
+
+- **Where it is read:** the sign-in page reads the app id from the sign-in flow cookie (the id the page
+  already carries) and runs one primary-key lookup of that one key,
+  `select custom_data -> 'loadingScreen' from applications where id = $1`
+  ([`queries/loading-screen.ts`](../packages/core/src/queries/loading-screen.ts)), in parallel with the
+  queries the page already runs. **Chosen: no cache.** The lookup is one row by primary key and adds
+  no step to the page, and a change shows on the very next page load with no restart; a cache would
+  only add a delay. The page's existing app query (`application_sign_in_experiences`) does not carry
+  `custom_data` and only has rows for apps with a sign-in experience, so it was not reused (and
+  changing it would mean editing upstream code).
+- **Unknown, missing or forged app ids** get the default: the lookup finds no row and the look is the
+  `ATOMI_EXPERIENCE_APPS` entry or the deployment default. The cookie only picks which look to draw.
+  **Nothing else from `custom_data` leaves the database or reaches the page**: the query selects only
+  this key, and only the checked brand, animations, sizes and picture URLs are copied into the SSR
+  data (as `brand` and `loaders`); unknown keys and values are dropped.
+- **Bad values never break sign-in.** A bad piece is skipped and the next layer supplies it (a bad
+  brand is ignored; a bad size or animation keeps the layer below's; a bad picture URL means no
+  picture, a bad `still` means no still); a failed lookup gives the default. Each app's problems are
+  logged as **one** warning (`[loading-screen] ...`) until they change or are fixed, never one per
+  page load; a failing database logs at most once a minute. Quoted values are cut to 40 characters.
+- **The picture:**
+  - The URL is checked in [`schemas/src/types/loading-screen.ts`](../packages/schemas/src/types/loading-screen.ts)
+    (the Admin Console uses the same check): absolute `https://` only, a dotted domain name (no IP
+    address, no `localhost`), an optional port, no username or password, no `#fragment`, at most 2048
+    characters, and only plain URL characters (no quotes, angle brackets, backslashes, spaces, braces or
+    control characters). It is sent to the page in its canonical form. Core never fetches it, so it
+    cannot check the file type: a wrong file simply fails to load.
+  - It is drawn only through an `<img>` (with `alt=""`, `referrerpolicy="no-referrer"`), so an SVG
+    cannot run scripts. The URL is never put in CSS, a style attribute or HTML, only in the JSON of the
+    SSR data, which already escapes `<`, `>` and `&`.
+  - **Security headers:** the sign-in page sends `img-src 'self' data: https: blob:`, which allows any
+    `https:` picture. Core also reads the page's own `Content-Security-Policy` header at render time
+    and drops a picture the policy would block (logged once), so a blocked picture draws the animation
+    instead of an empty box.
+  - **No layout shift:** the box has the loader's size from the first paint. If the picture fails to
+    load (or a still fails), the animation underneath is drawn in the same box, and the failure is
+    remembered for the page so a busy button does not ask for a broken file again and again.
+  - A page loader with a picture has no tile around it; the picture's own shape shows.
+- **The account page** (`koa-account-center-ssr.ts`) has no app id it can trust (it is a different
+  app and sets no sign-in flow cookie), so it keeps the deployment default and never reads an app's
+  setting. A picture or look set on an app shows on that app's sign-in pages only.
+
+**The Admin Console:** the application's **Settings** tab has a "Loading screen" section (animation
+per type, size, own picture URL and still, a live preview, Save, Discard and Reset). It has its own Save
+button and sends only the `loadingScreen` key, so it never touches the rest of `custom_data`. Its text
+is plain English in the new files, not in the phrases packages (no edits to upstream phrase files).
+Code: `packages/console/src/pages/ApplicationDetails/ApplicationDetailsContent/LoadingScreen/`.
+
+**For the operator (not built yet).** The coming Logto operator can own this field. Contract:
+
+1. For each Logto application, its desired state is the whole `loadingScreen` object above (or none).
+2. Write it with the PATCH above, sending **only** the `loadingScreen` key, and only when the live
+   value differs. Keep its own bookkeeping under its own key, `cloud.atomi/last-applied`; the two
+   never touch each other.
+3. To remove the setting, patch `{"loadingScreen":null}`.
+4. Core validates on read, so a typo cannot lock anyone out; read the logs for the
+   `[loading-screen]` warning to see what was skipped.
+
 ### How it is wired
 
 - Core reads the brand in [`utils/experience-brand.ts`](../packages/core/src/utils/experience-brand.ts)
@@ -301,7 +419,9 @@ fork/upgrade.sh v1.48.0   # merge, re-pin, rebuild, re-test
 
 Conflicts, if any, are confined to the files the fork edits: the boot-seed and its hook, the
 `LogtoSignature` component and its account-center unit test, the experience loader and button
-components and their unit tests, the test-account guards, `.github/workflows/commitlint.yml` and
+components and their unit tests, the SSR middleware (`koa-experience-ssr.ts`), the application details
+page of the Admin Console (`ApplicationDetailsContent/index.tsx`, three lines), the test-account guards,
+`.github/workflows/commitlint.yml` and
 `.scripts/package.sh`.
 
 Upstream tests stay as upstream wrote them. Change one only where the fork changes that behaviour on
@@ -333,6 +453,7 @@ CI is [`.github/workflows/atomi-product.yml`](../.github/workflows/atomi-product
 | that check is not vacuous | same tree with only the page patch reverted must show the signature on both pages | `no-signature-planted` job |
 | account-center branding unit test | upstream jest test, updated to expect no signature | `patch-quality` job |
 | seal loaders + Shimmer busy buttons | focused experience jest tests + component lint/stylelint | `patch-quality` job |
+| per-app loading screen: checks, precedence, picture URL, CSP, one warning, no leak | core, schemas, experience and console unit tests | `patch-quality` job |
 | multi-arch image (amd64 + arm64), commit-specific tags + digest; bare version only on explicit release | gated `docker/build-push-action` after every preceding job | `image` job |
 
 `jwt-customizer` and `magic-link` remain unmodified upstream features. The fork
