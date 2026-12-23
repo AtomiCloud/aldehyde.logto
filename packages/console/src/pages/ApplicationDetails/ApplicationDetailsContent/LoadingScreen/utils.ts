@@ -10,12 +10,10 @@ import {
   loaderSizeRange,
   loaderTypes,
   loadingScreenKey,
-  type ApplicationResponse,
   type ExperienceBrand,
   type LoaderAnimation,
   type LoaderType,
 } from '@logto/schemas';
-import { type DeepPartial } from '@silverhand/essentials';
 
 /** `''` = look default (key absent), `image` = the app's own picture. */
 export type AnimationChoice = '' | LoaderAnimation | 'image';
@@ -261,59 +259,22 @@ export const resolvePreview = (type: LoaderType, form: LoadingScreenForm): Previ
   };
 };
 
-const sortedJson = (value: unknown): string =>
-  JSON.stringify(value, (_key, inner: unknown) =>
-    isRecord(inner)
-      ? Object.fromEntries(
-          Object.entries(inner)
-            .slice()
-            .sort(([left], [right]) => left.localeCompare(right))
-        )
-      : inner
-  );
-
-/** Whether two custom data objects hold the same thing, whatever the key order. */
-export const isSameCustomData = (left: unknown, right: unknown): boolean =>
-  sortedJson(left) === sortedJson(right);
-
-/** The custom data as this page last knew it, with only its `loadingScreen` key set (or removed). */
-export const customDataWithLoadingScreen = (
+/**
+ * The custom data as this page last knew it, with only its `loadingScreen` key taken from what the
+ * server stored: the object, `null` (a reset stores `null`, it does not delete the key), or absent.
+ */
+export const customDataWithStoredLoadingScreen = (
   customData: Record<string, unknown>,
-  value?: Record<string, unknown> | undefined
+  stored: Record<string, unknown>
 ): Record<string, unknown> => {
   const others = Object.fromEntries(
     Object.entries(customData).filter(([key]) => key !== loadingScreenKey)
   );
 
-  return value ? { ...others, [loadingScreenKey]: value } : others;
-};
-
-/**
- * The settings form saves custom data by REPLACING it, so it may only send it when the person edited
- * that box (anything else could carry a stale copy of another session's keys). Drops `customData`
- * from the payload otherwise.
- */
-export const withoutUneditedCustomData = (
-  payload: DeepPartial<ApplicationResponse>,
-  isCustomDataEdited: boolean
-): DeepPartial<ApplicationResponse> => {
-  const { customData, ...rest } = payload;
-
-  return isCustomDataEdited ? payload : rest;
+  return loadingScreenKey in stored
+    ? { ...others, [loadingScreenKey]: stored[loadingScreenKey] }
+    : others;
 };
 
 export const customDataChangedMessage =
   'The custom data of this application was changed somewhere else since you opened this page. Nothing was saved. Reload the page to see the latest custom data, then make your edit again.';
-
-/**
- * For the settings form's Save: the stored application if its custom data differs from what this
- * page last knew (another session changed it), else `undefined`.
- */
-export const findCustomDataChangedElsewhere = async <App extends { customData: unknown }>(
-  readApplication: () => Promise<App>,
-  baseline: Record<string, unknown>
-): Promise<App | undefined> => {
-  const stored = await readApplication();
-
-  return isSameCustomData(stored.customData, baseline) ? undefined : stored;
-};

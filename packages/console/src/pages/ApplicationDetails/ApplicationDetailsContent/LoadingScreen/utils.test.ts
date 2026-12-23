@@ -4,12 +4,9 @@ import {
   emptyForm,
   formFromCustomData,
   customDataTextWithLoadingScreen,
-  customDataWithLoadingScreen,
-  findCustomDataChangedElsewhere,
-  isSameCustomData,
+  customDataWithStoredLoadingScreen,
   normalizeBrand,
   resolvePreview,
-  withoutUneditedCustomData,
   hasErrors,
   payloadFromForm,
   requestBody,
@@ -248,57 +245,28 @@ describe('the preview shows what visitors really get', () => {
 describe('the settings form\u2019s custom data guard', () => {
   const loaded = { 'cloud.atomi/last-applied': { hash: 'a' }, loadingScreen: { brand: 'lazytax' } };
 
-  it('compares custom data whatever the key order', () => {
-    expect(isSameCustomData({ a: 1, b: { c: 2, d: 3 } }, { b: { d: 3, c: 2 }, a: 1 })).toBe(true);
-    expect(isSameCustomData({ a: 1 }, { a: 2 })).toBe(false);
-    expect(isSameCustomData({ a: 1 }, { a: 1, b: 1 })).toBe(false);
-  });
-
-  it('does not send custom data unless the person edited that box', () => {
-    const payload = { name: 'App', customData: loaded };
-
-    expect(withoutUneditedCustomData(payload, false)).toEqual({ name: 'App' });
-    expect(withoutUneditedCustomData(payload, true)).toEqual(payload);
-  });
-
-  it('moves the baseline by the loadingScreen key only', () => {
-    const baseline = customDataWithLoadingScreen(loaded, { brand: 'snatcherseal' });
-
-    expect(baseline).toEqual({
+  it('takes the loadingScreen key into the baseline as stored, and leaves the rest', () => {
+    expect(
+      customDataWithStoredLoadingScreen(loaded, {
+        ...loaded,
+        loadingScreen: { brand: 'snatcherseal' },
+      })
+    ).toEqual({
       'cloud.atomi/last-applied': { hash: 'a' },
       loadingScreen: { brand: 'snatcherseal' },
     });
-    expect(customDataWithLoadingScreen(loaded)).toEqual({
+    expect(customDataWithStoredLoadingScreen(loaded, { 'cloud.atomi/last-applied': {} })).toEqual({
       'cloud.atomi/last-applied': { hash: 'a' },
     });
   });
 
-  describe.each([
-    [
-      'another session changed a key (the operator ledger)',
-      { ...loaded, 'cloud.atomi/last-applied': { hash: 'b' } },
-    ],
-    [
-      'another session saved a newer loading screen',
+  it('a reset stores null: the baseline keeps that null, so the next replace matches the database', () => {
+    // The person edited the box (note), then reset the loading screen; the server stored `null`.
+    const baseline = customDataWithStoredLoadingScreen(
       { ...loaded, loadingScreen: { brand: 'snatcherseal' } },
-    ],
-  ])('when %s', (_name, stored) => {
-    it('finds the change, so nothing is overwritten', async () => {
-      const found = await findCustomDataChangedElsewhere(
-        async () => ({ customData: stored }),
-        loaded
-      );
-
-      expect(found?.customData).toEqual(stored);
-    });
-  });
-
-  it('finds nothing when the stored custom data is what the page knew', async () => {
-    const found = await findCustomDataChangedElsewhere(
-      async () => ({ customData: { ...loaded } }),
-      loaded
+      { ...loaded, loadingScreen: null }
     );
 
-    expect(found).toBeUndefined();
+    expect(baseline).toEqual({ ...loaded, loadingScreen: null });
   });
 });

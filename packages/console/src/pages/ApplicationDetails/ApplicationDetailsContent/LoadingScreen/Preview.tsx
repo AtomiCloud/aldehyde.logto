@@ -73,6 +73,39 @@ const drawnWhenUnknown = 32;
 
 type Status = 'pending' | 'loaded' | 'failed';
 
+function FailedNote({ hasAnimation }: { readonly hasAnimation: boolean }) {
+  return (
+    <div className={styles.note}>
+      Could not load,{' '}
+      {hasAnimation
+        ? 'visitors see the animation.'
+        : 'visitors see the animation the deployment sets.'}
+    </div>
+  );
+}
+
+function SizeNote({
+  size,
+  isUnknown,
+  hasPicture,
+  hasAnimation,
+}: {
+  readonly size?: number;
+  readonly isUnknown: boolean;
+  readonly hasPicture: boolean;
+  readonly hasAnimation: boolean;
+}) {
+  return (
+    <div className={styles.note}>
+      {size === undefined
+        ? `Size set by the deployment${isUnknown ? '' : `, drawn at ${drawnWhenUnknown}px here`}`
+        : `${size}px`}
+      {hasPicture ? ', own picture' : ''}
+      {!hasAnimation && hasPicture ? ', animation set by the deployment' : ''}
+    </div>
+  );
+}
+
 /**
  * What visitors will get for one loader type. Where the look is not set here and no brand is chosen,
  * the deployment decides (its default, or an entry it has for this app) and this page cannot know it:
@@ -80,16 +113,19 @@ type Status = 'pending' | 'loaded' | 'failed';
  */
 function Preview({ type, form }: Props) {
   const { animation, size, src, still } = resolvePreview(type, form);
-  const [result, setResult] = useState<{ src: string; status: Status }>();
-  const status: Status = src !== undefined && result?.src === src ? result.status : 'pending';
+  // What was loaded is tied to both addresses: fixing the still address alone loads the picture anew.
+  const pictureKey = src === undefined ? undefined : `${src} ${still ?? ''}`;
+  const [result, setResult] = useState<{ key: string; status: Status }>();
+  const status: Status =
+    pictureKey !== undefined && result?.key === pictureKey ? result.status : 'pending';
   const drawnSize = size ?? drawnWhenUnknown;
   // Nothing to draw: no animation known, and no picture (or one that cannot load)
   const isUnknown = animation === undefined && (src === undefined || status === 'failed');
 
   const drawing = (
     <>
-      {src !== undefined && status !== 'failed' && (
-        <picture>
+      {src !== undefined && pictureKey !== undefined && status !== 'failed' && (
+        <picture key={pictureKey}>
           {still && <source media={reducedMotion} srcSet={still} />}
           <img
             className={classNames(status !== 'loaded' && styles.waiting)}
@@ -99,10 +135,10 @@ function Preview({ type, form }: Props) {
             alt=""
             referrerPolicy="no-referrer"
             onLoad={() => {
-              setResult({ src, status: 'loaded' });
+              setResult({ key: pictureKey, status: 'loaded' });
             }}
             onError={() => {
-              setResult({ src, status: 'failed' });
+              setResult({ key: pictureKey, status: 'failed' });
             }}
           />
         </picture>
@@ -124,21 +160,13 @@ function Preview({ type, form }: Props) {
           </div>
         ))}
       </div>
-      {status === 'failed' && (
-        <div className={styles.note}>
-          Could not load,{' '}
-          {animation === undefined
-            ? 'visitors see the animation the deployment sets.'
-            : 'visitors see the animation.'}
-        </div>
-      )}
-      <div className={styles.note}>
-        {size === undefined
-          ? `Size set by the deployment${isUnknown ? '' : `, drawn at ${drawnWhenUnknown}px here`}`
-          : `${size}px`}
-        {src === undefined ? '' : ', own picture'}
-        {animation === undefined && src !== undefined ? ', animation set by the deployment' : ''}
-      </div>
+      {status === 'failed' && <FailedNote hasAnimation={animation !== undefined} />}
+      <SizeNote
+        size={size}
+        isUnknown={isUnknown}
+        hasPicture={src !== undefined}
+        hasAnimation={animation !== undefined}
+      />
     </div>
   );
 }

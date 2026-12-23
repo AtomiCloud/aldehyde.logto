@@ -27,7 +27,7 @@ import {
   type LoaderForm,
   type LoadingScreenForm,
   customDataTextWithLoadingScreen,
-  customDataWithLoadingScreen,
+  customDataWithStoredLoadingScreen,
   formFromCustomData,
   hasErrors,
   isSameForm,
@@ -112,7 +112,8 @@ function LoadingScreen({ data, customDataBaseline, onApplicationUpdated }: Props
 
   // The settings form saves custom data in replace mode. If its box has no edits, show it what was
   // stored (the whole custom data, as this save returned it). If the person is editing the box, change
-  // only the `loadingScreen` key in their text and in the baseline, and leave the rest as it is.
+  // only the `loadingScreen` key in their text, and in the baseline take that key as stored (a reset
+  // stores `null`), and leave the rest as it is.
   const syncSettingsForm = (
     stored: Record<string, unknown>,
     value: Record<string, unknown> | undefined
@@ -137,7 +138,10 @@ function LoadingScreen({ data, customDataBaseline, onApplicationUpdated }: Props
     }
 
     // eslint-disable-next-line @silverhand/fp/no-mutation
-    customDataBaseline.current = customDataWithLoadingScreen(customDataBaseline.current, value);
+    customDataBaseline.current = customDataWithStoredLoadingScreen(
+      customDataBaseline.current,
+      stored
+    );
   };
 
   const send = async (body: ReturnType<typeof requestBody>, next: LoadingScreenForm) => {
