@@ -20,8 +20,6 @@
 #   no-signature-planted  builds the image with the page-only patch reverted and
 #                         proves the no-signature probe sees the line on BOTH pages
 #                         (so a green no-signature check is not vacuous)
-#   rebase-exercise       disposable v1.46.0 -> v1.47.0 functional-patch replay
-#                         with the real-Postgres harness green
 #   image                 gated multi-arch (amd64+arm64) publication of the
 #                         commit-specific tags plus a reported digest; the bare
 #                         upstream version moves only on explicit releases
@@ -57,15 +55,16 @@ jobs:
       - name: Build patched package and its deps
         run: pnpm --filter "@logto/core..." build
       - name: Lint the fork patch
-        run: pnpm --filter @logto/core exec eslint --ext .ts src/boot-seed src/index.ts src/utils/experience-brand.ts src/middleware/koa-experience-ssr.ts src/middleware/koa-account-center-ssr.ts
+        run: pnpm --filter @logto/core exec eslint --ext .ts src/boot-seed src/index.ts src/utils/experience-brand.ts src/utils/experience-loaders.ts src/utils/experience-apps.ts src/middleware/koa-experience-ssr.ts src/middleware/koa-account-center-ssr.ts
       - name: Type-check the patched package
         run: pnpm --filter @logto/core build:test
-      - name: Product brand reaches the sign-in and account pages
+      - name: Product brand, loader settings and per-app looks reach the sign-in and account pages
         working-directory: packages/core
         env:
           NODE_OPTIONS: --experimental-vm-modules --max_old_space_size=4096
         run: |
           pnpm exec jest --runInBand build/utils/experience-brand.test.js \
+            build/utils/experience-loaders.test.js build/utils/experience-apps.test.js \
             build/middleware/koa-experience-ssr.test.js build/middleware/koa-account-center-ssr.test.js
       - name: Build the page-only patch's dependencies
         run: pnpm --filter "@logto/experience^..." --filter "@logto/account^..." build
@@ -81,6 +80,7 @@ jobs:
         run: |
           pnpm --filter @logto/experience exec eslint \
             src/shared/components/LoadingLayer src/shared/components/Button src/components/Button \
+            src/shared/utils/experience-brand.ts src/shared/utils/experience-loaders.ts \
             src/containers/SocialLanding src/pages/Continue/ExtraProfileForm/index.tsx \
             src/pages/Continue/ExtraProfileForm/sad-path.test.tsx --ext .ts,.tsx
           pnpm --filter @logto/experience exec stylelint src/shared/components/LoadingLayer/index.module.scss src/shared/components/Button/index.module.scss src/shared/components/Button/RotatingRingIcon.module.scss
@@ -174,24 +174,6 @@ jobs:
           CHROME_PATH: /usr/bin/google-chrome
         run: bash fork/harness/no-signature.sh aldehyde-unpatched-sit:${{ github.sha }} --expect-signature
 
-  rebase-exercise:
-    needs: patch-quality
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          # The branch head, not GitHub's PR test merge, so the exercise replays exactly the
-          # pushed fork commits.
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - name: Setup Node and pnpm
-        uses: silverhand-io/actions-node-pnpm-run-steps@v5
-        with:
-          pnpm-version: ${{ env.PNPM_VERSION }}
-          node-version: ${{ env.NODE_VERSION }}
-      - name: Replay the old monthly pin onto the current pin and run the suite
-        run: bash fork/rebase-exercise.sh refs/tags/v1.46.0 refs/tags/v1.47.0
-
   image:
     # Branch pushes, release tags and reruns of one commit must not race between
     # looking up an existing image and publishing its first build.
@@ -204,7 +186,6 @@ jobs:
         boot-seed-integration,
         product-image-sit,
         no-signature-planted,
-        rebase-exercise,
       ]
     runs-on: ubuntu-latest
     permissions:

@@ -14,8 +14,13 @@ describe('readExperienceBrand()', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it.each(['snatcherseal', ' SnatcherSeal '])('reads %p', (value) => {
-    expect(readExperienceBrand({ ATOMI_EXPERIENCE_BRAND: value }, { warn })).toBe('snatcherseal');
+  it.each([
+    ['snatcherseal', 'snatcherseal'],
+    [' SnatcherSeal ', 'snatcherseal'],
+    ['lazytax', 'lazytax'],
+    [' LazyTax ', 'lazytax'],
+  ])('reads %p', (value, brand) => {
+    expect(readExperienceBrand({ ATOMI_EXPERIENCE_BRAND: value }, { warn })).toBe(brand);
     expect(warn).not.toHaveBeenCalled();
   });
 

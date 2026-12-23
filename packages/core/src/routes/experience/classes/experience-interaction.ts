@@ -1107,6 +1107,9 @@ export default class ExperienceInteraction {
 
     // Forgot Password: No need to verify MFAs and profile data for forgot password flow
     if (this.#interactionEvent === InteractionEvent.ForgotPassword) {
+      // AtomiCloud fork: a password reset is a write too (libraries/test-account.ts)
+      assertTestAccountReadOnly(user, true);
+
       const { passwordEncrypted, passwordEncryptionMethod } = this.profile.data;
 
       assertThat(
