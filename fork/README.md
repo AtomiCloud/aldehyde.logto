@@ -5,7 +5,7 @@
 This repository is a **pinned, CI-tested fork** of upstream
 [logto-io/logto](https://github.com/logto-io/logto) carrying exactly **four
 functional patches** on top of a tracked upstream tag. Everything else in the tree
-is upstream, unmodified, so the monthly rebase stays cheap.
+is upstream, unmodified, so an upstream merge stays cheap.
 
 ## Functional patch 3: per-product loaders and busy buttons
 
@@ -189,35 +189,25 @@ To deploy a fork build with the consuming chart, set `image.tag` to one of its
 commit-specific tags and `image.alterationTarget` to the bare upstream version
 (for example `1.47.0`). Prefer pinning the reported digest where supported.
 
-## Monthly rebase
+## Upgrading upstream
 
-The fork is rebased onto the newest upstream stable tag once a month using
-[`fork/rebase.sh`](rebase.sh):
+An upgrade is a plain `git merge` of the new upstream release tag:
 
 ```bash
-fork/rebase.sh --dry-run v1.48.0   # fetch + preview the replay, no changes
-fork/rebase.sh v1.48.0             # rebase --onto, re-pin, rebuild, re-test
+fork/upgrade.sh v1.48.0   # merge, re-pin, rebuild, re-test
 ```
 
-The script cherry-picks the fork commits (only those that descend from the old pin) onto `<new>`,
-rewrites `fork/UPSTREAM_REF`, then rebuilds and re-runs the integration harness —
-so a rebase is never done until the patch still passes. Conflicts, if any, are
-confined to the files the four functional patches touch (boot-seed + its hook,
-the `LogtoSignature` component + its account-center unit test, and the experience
-loader/button components + their unit tests, and the test-account/passcode gate
-and experience/legacy interaction commit guards). Two upstream CI
-files also carry small fork edits: `.github/workflows/commitlint.yml` (lints the fork's
-own commits only) and `.scripts/package.sh` (packages a checkout not named `logto`).
+Conflicts, if any, are confined to the files the fork edits: the boot-seed and its hook, the
+`LogtoSignature` component and its account-center unit test, the experience loader and button
+components and their unit tests, the test-account guards, `.github/workflows/commitlint.yml` and
+`.scripts/package.sh`.
 
-The replay rewrites history, so the script ends with a `merge -s ours` of the
-replaced fork head: the tree stays exactly the replayed one, and `aldehyde` only
-ever **fast-forwards**. **Never force-push `aldehyde`**: push the result as a new
-branch (for example `rebase/v1.47.0`), open a PR into `aldehyde`, and let CI plus
-review pass there. Because of that merge, the next replay takes only commits that
-descend from the pin (`--ancestry-path`), so the replaced commits are never replayed
-twice. Land the PR with a plain push of its head or GitHub's **merge commit**; never
-**squash** or **rebase-merge** (both drop the pin from the history and break the next
-replay and the post-merge `rebase-exercise`).
+Upstream tests stay as upstream wrote them. Change one only where the fork changes that behaviour on
+purpose, and say why in the test.
+
+**Never force-push `aldehyde`.** Push a new branch, open a PR, and land it with GitHub's **merge
+commit**. Never **squash** or **rebase-merge**: both make git forget which upstream release the fork
+contains, so the next merge would conflict everywhere.
 
 ## Test coverage & boundary
 
