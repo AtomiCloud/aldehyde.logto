@@ -18,6 +18,7 @@ describe('checkLoaderImageUrl()', () => {
     'https://cdn.example.com/loader.webp',
     'https://cdn.example.com/a/b/spin.gif?v=3&x=1',
     'https://cdn.example.com:8443/spin.svg',
+    'https://cdn.example.com:443/spin.svg',
     'https://a.b.example.co.uk/path-with_chars~.png',
     'https://cdn.example.com/spin%20ner.png',
     'https://xn--bcher-kva.example/spin.png',
@@ -112,6 +113,8 @@ describe('isImageAllowedByCsp()', () => {
     ['img-src https://other.example.org', false],
     ['img-src https://cdn.example.com:8443', false],
     ['img-src https://cdn.example.com:*', true],
+    ['img-src https://cdn.example.com:443', true],
+    ['img-src cdn.example.com:443', true],
     ['img-src https://cdn.example.com/a.png', true],
     ["default-src 'self'", false],
     ["default-src 'self'; img-src https:", true],
@@ -119,6 +122,18 @@ describe('isImageAllowedByCsp()', () => {
     ["script-src 'self'", true],
   ])('reads the policy %p as %p', (policy, expected) => {
     expect(isImageAllowedByCsp(policy, image)).toBe(expected);
+  });
+
+  it('treats an explicit :443 like the default https port', () => {
+    const explicit = checkLoaderImageUrl('https://cdn.example.com:443/a.png').url ?? '';
+
+    expect(explicit).toBe('https://cdn.example.com/a.png');
+    expect(isImageAllowedByCsp('img-src https://cdn.example.com', explicit)).toBe(true);
+    expect(isImageAllowedByCsp('img-src https://cdn.example.com:443', explicit)).toBe(true);
+    expect(isImageAllowedByCsp('img-src https://cdn.example.com:8443', explicit)).toBe(false);
+    expect(
+      isImageAllowedByCsp('img-src https://cdn.example.com', 'https://cdn.example.com:8443/a.png')
+    ).toBe(false);
   });
 
   it('does not let a wildcard host match the bare domain or a lookalike', () => {

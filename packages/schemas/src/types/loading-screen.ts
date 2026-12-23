@@ -101,7 +101,10 @@ const isAllowedByHostSource = (source: string, url: URL): boolean => {
     return false;
   }
 
-  if (port ? port !== '*' && port !== url.port : url.port !== '') {
+  // The picture is https, so an empty port is 443; a source without a port means the default one.
+  const urlPort = url.port || '443';
+
+  if (port ? port !== '*' && port !== urlPort : urlPort !== '443') {
     return false;
   }
 
@@ -126,8 +129,12 @@ const isAllowedBySource = (source: string, url: URL): boolean => {
 /**
  * Checks a CSP `img-src` against a picture URL, for the page that will draw it. `undefined` means
  * the page sent no such policy, which allows everything. Understands `*`, scheme sources (`https:`),
- * host sources with or without a scheme and a `*.` wildcard, and `'none'`; falls back to
- * `default-src` when `img-src` is missing.
+ * host sources with or without a scheme, a port (the default https port may be written ':443') and a
+ * `*.` wildcard, and `'none'`; falls back to `default-src` when `img-src` is missing. It is NOT a full
+ * CSP engine: it ignores path restrictions of a source and has no notion of the page's own origin
+ * (`'self'`), so it can only drop a picture the browser would also block or let one through that the
+ * browser then blocks. The browser has the last word, and a picture it refuses falls back to the
+ * animation on the page.
  */
 export const isImageAllowedByCsp = (policy: string | undefined, imageUrl: string): boolean => {
   if (!policy) {
