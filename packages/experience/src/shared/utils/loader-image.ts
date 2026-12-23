@@ -1,37 +1,47 @@
+import { type LoaderImage } from '@logto/schemas';
 import { useSyncExternalStore } from 'react';
 
 /**
- * AtomiCloud fork patch: what became of an app's own loader picture on this page. A picture that
- * failed to load (blocked, missing, not a picture) is remembered, so a busy button that mounts again
- * and again does not ask for a broken file each time; one that loaded is remembered too, so the next
- * loader shows it at once. Until one of the two happens the status is `pending`, and every place that
- * draws the loader draws the animation underneath meanwhile. All of them agree, because they share
- * this store.
+ * AtomiCloud fork patch: the addresses of an app's own loader pictures that failed to load on this
+ * page (blocked, missing, not a picture). They are remembered, so a busy button that mounts again and
+ * again does not ask for a broken file each time, and every loader that would show that very file
+ * draws its animation instead. What loaded, and what is still loading, is each picture's own business
+ * (see `ImageLoadingIcon`): a second `<img>` with the same address still draws the animation until
+ * it has its own picture. A failure is remembered for the address that really failed (the still under
+ * reduced motion, else the picture), so a working address is never blamed for another one.
  */
-export type LoaderImageStatus = 'pending' | 'loaded' | 'failed';
-
-const known = new Map<string, Exclude<LoaderImageStatus, 'pending'>>();
+const failed = new Set<string>();
 const listeners = new Set<() => void>();
 
-const settle = (src: string, status: Exclude<LoaderImageStatus, 'pending'>) => {
-  // A failure is final for this page, even if the same address loaded before.
-  if (known.get(src) === status || known.get(src) === 'failed') {
+const normalise = (url: string): string => {
+  try {
+    return new URL(url).href;
+  } catch {
+    return url;
+  }
+};
+
+const prefersReducedMotion = (): boolean =>
+  typeof window !== 'undefined' &&
+  typeof window.matchMedia === 'function' &&
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** The address the browser picks for this picture right now: the still under reduced motion. */
+export const selectedLoaderImageUrl = ({ src, still }: LoaderImage): string =>
+  normalise(still !== undefined && prefersReducedMotion() ? still : src);
+
+export const markLoaderImageFailed = (url: string) => {
+  const key = normalise(url);
+
+  if (failed.has(key)) {
     return;
   }
 
-  known.set(src, status);
+  failed.add(key);
 
   for (const listener of listeners) {
     listener();
   }
-};
-
-export const markLoaderImageFailed = (src: string) => {
-  settle(src, 'failed');
-};
-
-export const markLoaderImageLoaded = (src: string) => {
-  settle(src, 'loaded');
 };
 
 const subscribe = (listener: () => void) => {
@@ -42,13 +52,11 @@ const subscribe = (listener: () => void) => {
   };
 };
 
-export const getLoaderImageStatus = (src?: string): LoaderImageStatus =>
-  (src ? known.get(src) : undefined) ?? 'pending';
-
-export const useLoaderImageStatus = (src?: string): LoaderImageStatus =>
-  useSyncExternalStore(subscribe, () => getLoaderImageStatus(src));
+/** Whether the address this picture would use right now is known to be broken. */
+export const useLoaderImageFailed = (image: LoaderImage): boolean =>
+  useSyncExternalStore(subscribe, () => failed.has(selectedLoaderImageUrl(image)));
 
 /** For tests: forget everything. */
 export const resetLoaderImageFailures = () => {
-  known.clear();
+  failed.clear();
 };

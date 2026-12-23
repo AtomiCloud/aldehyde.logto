@@ -161,6 +161,7 @@
 
 // The page loader keeps the footprint of the tile it would have with the animation underneath, but
 // draws no tile once the picture is on screen, so nothing moves when the picture arrives.
-.clearTile {
+.container:has([data-image-status='loaded']),
+.brandContainer:has([data-image-status='loaded']) {
   background-color: transparent;
 }

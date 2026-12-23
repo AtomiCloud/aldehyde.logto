@@ -10,7 +10,6 @@ import wispStill from '@/assets/images/wisp-loader-still.webp';
 import wisp from '@/assets/images/wisp-loader.webp';
 import { getExperienceBrand } from '@/shared/utils/experience-brand';
 import { getLoaderSetting } from '@/shared/utils/experience-loaders';
-import { useLoaderImageStatus } from '@/shared/utils/loader-image';
 
 import ImageLoadingIcon from './ImageLoadingIcon';
 import styles from './index.module.scss';
@@ -154,15 +153,14 @@ const drawAnimation = (animation: LoaderAnimation, box: IconProps) => {
 const LoadingIcon = ({ className, type = 'button', width, height }: Props) => {
   const { animation, size, image } = getLoaderSetting(type);
   const box = { className, width: width ?? size, height: height ?? size };
-  const status = useLoaderImageStatus(image?.src);
 
-  // An app's own picture: the animation fills its box until the picture has loaded, and takes the
+  // An app's own picture: the animation fills its box until this picture has loaded, and takes the
   // box again if the picture fails.
-  if (image && status !== 'failed') {
+  if (image) {
     return (
       <ImageLoadingIcon
+        key={`${image.src} ${image.still ?? ''}`}
         image={image}
-        status={status}
         fallback={drawAnimation(animation, { width: box.width, height: box.height })}
         {...box}
       />
