@@ -170,17 +170,20 @@ const maxProblemsTextLength = 600;
 export const loadingScreenReadTimeoutMs = 150;
 
 /**
- * The most lookups that may have timed out and still be waiting for the database. A lookup that timed
- * out keeps its connection until the database answers (it cannot be cancelled from here), so this
- * keeps a slow database from handing the pool to loading screen lookups: past it, pages skip the
- * lookup until some answer. A healthy database never reaches it.
+ * The number of timed-out lookups, still waiting for the database, at which pages stop starting new
+ * lookups. A lookup that timed out keeps its connection until the database answers (it cannot be
+ * cancelled from here), so this keeps a slow database from handing the pool to loading screen
+ * lookups: pages skip the lookup until some answer. It is a threshold checked when a lookup is
+ * admitted, not a strict count: lookups that are already running when the fourth one times out may
+ * still time out after it. The strict bound is `loadingScreenMaxInFlight`. A healthy database never
+ * reaches either.
  */
 export const loadingScreenMaxLate = 4;
 
 /**
- * The most lookups in flight at all (the guard for the first 150 ms of an outage, before any lookup
- * has timed out). Next to a pool of 20 connections (`DATABASE_POOL_SIZE`), these lookups can never
- * take more than 8 of them. A healthy lookup lasts a few milliseconds, so 8 at once is about
+ * The most lookups in flight at all, timed out or not: a strict bound (the guard for the first
+ * 150 ms of an outage, before any lookup has timed out). Next to a pool of 20 connections
+ * (`DATABASE_POOL_SIZE`), these lookups can never take more than 8 of them. A healthy lookup lasts a few milliseconds, so 8 at once is about
  * 1,500 page loads a second.
  */
 export const loadingScreenMaxInFlight = 8;
@@ -202,8 +205,9 @@ const timedOut = Symbol('timed out');
  * Wraps a reader of the raw `loadingScreen` value. Nothing here can break or slow down sign-in:
  *
  * - a lookup that takes longer than `timeoutMs`, or fails, gives the default look; a late answer is
- *   dropped, and at most `maxLate` timed-out lookups (and `maxInFlight` lookups) wait for the database
- *   at once, the rest are skipped;
+ *   dropped. No more than `maxInFlight` lookups ever wait for the database at once (strict), and once
+ *   `maxLate` of them have timed out, new lookups are skipped until some answer (a threshold on
+ *   admission); the skipped pages get the default look;
  * - a bad value or a bad piece gives the default for that piece, and each app's problems are logged
  *   ONCE until they change or are fixed (never once per page load), with the memory of that bounded
  *   (the oldest app is forgotten first) and each line bounded in length;

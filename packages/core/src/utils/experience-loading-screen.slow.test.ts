@@ -21,7 +21,7 @@ describe('the lookup of an app\u2019s loading screen when the database is slow',
     jest.clearAllMocks();
   });
 
-  it('uses 150 ms, 4 late lookups and 8 lookups at most by default', () => {
+  it('uses 150 ms, a threshold of 4 late lookups and 8 lookups at most by default', () => {
     expect(loadingScreenReadTimeoutMs).toBe(150);
     expect(loadingScreenMaxLate).toBe(4);
     expect(loadingScreenMaxInFlight).toBe(8);

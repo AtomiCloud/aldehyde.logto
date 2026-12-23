@@ -1,0 +1,37 @@
+{
+  "paths": {
+    "/api/applications/{applicationId}/custom-data": {
+      "put": {
+        "summary": "Replace application custom data if unchanged",
+        "description": "Replace the whole custom data of an application, but only if it is still equal to `expected`, the value the caller last read. Use it to edit the custom data without overwriting another session's changes. To change single keys, use the PATCH method (merge) instead.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "expected": {
+                    "description": "The custom data as the caller last read it."
+                  },
+                  "customData": {
+                    "description": "The new custom data. It replaces the old one."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The custom data was replaced; the new custom data in JSON."
+          },
+          "404": {
+            "description": "The application does not exist."
+          },
+          "409": {
+            "description": "The custom data was changed since it was read (it is not equal to `expected`). Nothing was changed."
+          }
+        }
+      }
+    }
+  }
+}

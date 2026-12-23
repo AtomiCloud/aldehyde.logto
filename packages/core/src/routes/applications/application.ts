@@ -30,6 +30,7 @@ import type { ManagementApiRouter, RouterInitArgs } from '../types.js';
 
 import { assertApplicationAccessControlHasRules } from './application-access-control/utils.js';
 import applicationAccessControlRoutes from './application-access-control.js';
+import applicationCustomDataReplaceRoutes from './application-custom-data-replace.js';
 import applicationCustomDataRoutes from './application-custom-data.js';
 import applicationOrganizationRoutes from './application-organization.js';
 import applicationProtectedAppMetadataRoutes from './application-protected-app-metadata.js';
@@ -505,6 +506,7 @@ export default function applicationRoutes<T extends ManagementApiRouter>(
   );
 
   applicationCustomDataRoutes(router, tenant);
+  applicationCustomDataReplaceRoutes(router, tenant);
 
   applicationAccessControlRoutes(router, tenant);
   applicationRoleRoutes(router, tenant);
