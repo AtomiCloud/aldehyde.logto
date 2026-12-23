@@ -136,3 +136,32 @@
     transform: rotate(360deg);
   }
 }
+
+// An app's own picture: the box is sized up front, so the page does not shift while it loads. The
+// animation underneath fills the box until the picture is ready; the waiting picture is invisible.
+.image {
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+  overflow: hidden;
+  line-height: 0;
+}
+
+.imageFallback {
+  position: absolute;
+  inset: 0;
+  @include _.flex-column;
+}
+
+.imageWaiting {
+  position: absolute;
+  inset: 0;
+  opacity: 0%;
+}
+
+// The page loader keeps the footprint of the tile it would have with the animation underneath, but
+// draws no tile once the picture is on screen, so nothing moves when the picture arrives.
+.container:has([data-image-status='loaded']),
+.brandContainer:has([data-image-status='loaded']) {
+  background-color: transparent;
+}

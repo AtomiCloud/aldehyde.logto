@@ -46,6 +46,8 @@ const containers: Record<LoaderAnimation, string | undefined> = {
 
 export const LoadingIconWithContainer = () => {
   const { animation, size } = getLoaderSetting('page');
+  // With an app's own picture the tile keeps the footprint of the animation underneath, so nothing
+  // moves while the picture loads, fails or arrives (the stylesheet draws no tile once it is on screen).
 
   return (
     <LoadingStatus

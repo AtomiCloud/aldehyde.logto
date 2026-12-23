@@ -31,6 +31,7 @@ export * from './onboarding.js';
 export * from './sign-in-experience.js';
 export * from './subject-token.js';
 export * from './ssr.js';
+export * from './loading-screen.js';
 export * from './saml-application.js';
 export * from './verification-records/index.js';
 export * from './custom-profile-fields.js';

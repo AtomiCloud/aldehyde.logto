@@ -1,4 +1,4 @@
-import { type LoaderType } from '@logto/schemas';
+import { type LoaderAnimation, type LoaderType } from '@logto/schemas';
 import classNames from 'classnames';
 
 import LoadingSvg from '@/assets/icons/loading-icon.svg?react';
@@ -11,6 +11,7 @@ import wisp from '@/assets/images/wisp-loader.webp';
 import { getExperienceBrand } from '@/shared/utils/experience-brand';
 import { getLoaderSetting } from '@/shared/utils/experience-loaders';
 
+import ImageLoadingIcon from './ImageLoadingIcon';
 import styles from './index.module.scss';
 
 type IconProps = {
@@ -134,10 +135,7 @@ const FramesLoadingIcon = ({ kind, className, width, height }: FramesProps) => {
   );
 };
 
-const LoadingIcon = ({ className, type = 'button', width, height }: Props) => {
-  const { animation, size } = getLoaderSetting(type);
-  const box = { className, width: width ?? size, height: height ?? size };
-
+const drawAnimation = (animation: LoaderAnimation, box: IconProps) => {
   switch (animation) {
     case 'seal': {
       return <SealLoadingIcon {...box} />;
@@ -150,6 +148,26 @@ const LoadingIcon = ({ className, type = 'button', width, height }: Props) => {
       return <UpstreamLoadingIcon {...box} />;
     }
   }
+};
+
+const LoadingIcon = ({ className, type = 'button', width, height }: Props) => {
+  const { animation, size, image } = getLoaderSetting(type);
+  const box = { className, width: width ?? size, height: height ?? size };
+
+  // An app's own picture: the animation fills its box until this picture has loaded, and takes the
+  // box again if the picture fails.
+  if (image) {
+    return (
+      <ImageLoadingIcon
+        key={`${image.src} ${image.still ?? ''}`}
+        image={image}
+        fallback={drawAnimation(animation, { width: box.width, height: box.height })}
+        {...box}
+      />
+    );
+  }
+
+  return drawAnimation(animation, box);
 };
 
 export default LoadingIcon;

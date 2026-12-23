@@ -55,7 +55,7 @@ jobs:
       - name: Build patched package and its deps
         run: pnpm --filter "@logto/core..." build
       - name: Lint the fork patch
-        run: pnpm --filter @logto/core exec eslint --ext .ts src/boot-seed src/index.ts src/utils/experience-brand.ts src/utils/experience-loaders.ts src/utils/experience-apps.ts src/middleware/koa-experience-ssr.ts src/middleware/koa-account-center-ssr.ts
+        run: pnpm --filter @logto/core exec eslint --ext .ts src/boot-seed src/index.ts src/utils/experience-brand.ts src/utils/experience-loaders.ts src/utils/experience-apps.ts src/middleware/koa-experience-ssr.ts src/middleware/koa-account-center-ssr.ts src/utils/experience-loading-screen.ts src/utils/experience-loading-screen.test.ts src/queries/loading-screen.ts src/queries/application-custom-data.ts src/routes/applications/application-custom-data-replace.ts src/routes/applications/application-custom-data-replace.test.ts src/utils/experience-loading-screen.slow.test.ts src/middleware/koa-experience-ssr.loading-screen.test.ts
       - name: Type-check the patched package
         run: pnpm --filter @logto/core build:test
       - name: Product brand, loader settings and per-app looks reach the sign-in and account pages
@@ -65,7 +65,13 @@ jobs:
         run: |
           pnpm exec jest --runInBand build/utils/experience-brand.test.js \
             build/utils/experience-loaders.test.js build/utils/experience-apps.test.js \
-            build/middleware/koa-experience-ssr.test.js build/middleware/koa-account-center-ssr.test.js
+            build/middleware/koa-experience-ssr.test.js build/middleware/koa-account-center-ssr.test.js \
+            build/utils/experience-loading-screen.test.js build/utils/experience-loading-screen.slow.test.js build/middleware/koa-experience-ssr.loading-screen.test.js \
+            build/routes/applications/application-custom-data-replace.test.js build/routes/swagger/index.test.js
+      - name: Per-app loading screen checks (picture URL, security headers) in schemas
+        run: |
+          pnpm --filter @logto/schemas exec eslint src/types/loading-screen.ts src/types/loading-screen.test.ts src/types/ssr.ts
+          pnpm --filter @logto/schemas exec vitest run src/types/loading-screen.test.ts
       - name: Build the page-only patch's dependencies
         run: pnpm --filter "@logto/experience^..." --filter "@logto/account^..." build
       - name: Lint and type-check the page-only patch
@@ -80,16 +86,27 @@ jobs:
         run: |
           pnpm --filter @logto/experience exec eslint \
             src/shared/components/LoadingLayer src/shared/components/Button src/components/Button \
-            src/shared/utils/experience-brand.ts src/shared/utils/experience-loaders.ts \
+            src/shared/utils/experience-brand.ts src/shared/utils/experience-loaders.ts src/shared/utils/loader-image.ts \
             src/containers/SocialLanding src/pages/Continue/ExtraProfileForm/index.tsx \
             src/pages/Continue/ExtraProfileForm/sad-path.test.tsx --ext .ts,.tsx
           pnpm --filter @logto/experience exec stylelint src/shared/components/LoadingLayer/index.module.scss src/shared/components/Button/index.module.scss src/shared/components/Button/RotatingRingIcon.module.scss
           pnpm --filter @logto/experience exec jest --runInBand \
-            src/shared/components/LoadingLayer/index.test.tsx src/shared/components/Button/index.test.tsx \
+            src/shared/components/LoadingLayer/index.test.tsx src/shared/components/LoadingLayer/ImageLoadingIcon.test.tsx \
+            src/shared/components/Button/index.test.tsx \
             src/shared/components/Button/use-busy-shown.concurrent.test.tsx \
             src/components/Button/SocialLinkButton.test.tsx src/components/Button/PasskeySignInButton/index.test.tsx \
             src/containers/VerificationCode/index.test.tsx src/pages/SocialLanding/index.test.tsx \
             src/pages/Continue/ExtraProfileForm/sad-path.test.tsx
+      - name: Admin Console loading screen section
+        run: |
+          pnpm --filter "@logto/console^..." build
+          pnpm --filter @logto/console generate
+          pnpm --filter @logto/console exec eslint --ext .ts,.tsx \
+            src/pages/ApplicationDetails/ApplicationDetailsContent/LoadingScreen \
+            src/pages/ApplicationDetails/ApplicationDetailsContent/index.tsx
+          pnpm --filter @logto/console exec stylelint "src/pages/ApplicationDetails/ApplicationDetailsContent/LoadingScreen/*.scss"
+          pnpm --filter @logto/console exec tsc --noEmit
+          pnpm --filter @logto/console exec jest --runInBand src/pages/ApplicationDetails/ApplicationDetailsContent/LoadingScreen
 
   boot-seed-integration:
     runs-on: ubuntu-latest

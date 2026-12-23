@@ -1,11 +1,19 @@
+import { consoleLog } from '@logto/cli/lib/utils.js';
 import { type SsrData, logtoCookieKey, logtoUiCookieGuard, ssrPlaceholder } from '@logto/schemas';
 import { pick, trySafe } from '@silverhand/essentials';
 import type { MiddlewareType } from 'koa';
 
 import { readOptionalTheme } from '#src/oidc/utils.js';
+import { createLoadingScreenQueries } from '#src/queries/loading-screen.js';
 import type Libraries from '#src/tenants/Libraries.js';
 import type Queries from '#src/tenants/Queries.js';
 import { readExperienceSettings } from '#src/utils/experience-apps.js';
+import {
+  type LoadingScreenSource,
+  applyLoadingScreen,
+  createLoadingScreenSource,
+  dropBlockedImages,
+} from '#src/utils/experience-loading-screen.js';
 import { getExperienceLanguage } from '#src/utils/i18n.js';
 
 import { type WithI18nContext } from './koa-i18next.js';
@@ -42,8 +50,16 @@ const serializeSsrData = (data: SsrData): string =>
 export default function koaExperienceSsr<StateT, ContextT extends WithI18nContext>(
   libraries: Libraries,
   queries: Queries,
-  settings = readExperienceSettings(process.env)
+  settings = readExperienceSettings(process.env),
+  // The app's own loading screen, read from its `custom_data` on every page load: one primary-key
+  // lookup of one key, run alongside the queries below, with a short deadline (150 ms), so it adds
+  // no step, nothing to cache, and never holds the page back.
+  loadingScreens: LoadingScreenSource = createLoadingScreenSource(
+    createLoadingScreenQueries(queries.pool).findLoadingScreenByApplicationId
+  )
 ): MiddlewareType<StateT, ContextT> {
+  const blockedWarned = new Set<string>();
+
   return async (ctx, next) => {
     await next();
 
@@ -59,12 +75,13 @@ export default function koaExperienceSsr<StateT, ContextT extends WithI18nContex
         logtoUiCookieGuard.parse(JSON.parse(ctx.cookies.get(logtoCookieKey) ?? '{}'))
       ) ?? {};
 
-    const [signInExperience, customLanguages] = await Promise.all([
+    const [signInExperience, customLanguages, loadingScreen] = await Promise.all([
       libraries.signInExperiences.getFullSignInExperience({
         locale: ctx.locale,
         ...logtoUiCookie,
       }),
       queries.customPhrases.findAllCustomLanguageTags(),
+      loadingScreens(logtoUiCookie.appId),
     ]);
     const language = getExperienceLanguage({
       ctx,
@@ -74,10 +91,27 @@ export default function koaExperienceSsr<StateT, ContextT extends WithI18nContex
     });
     const phrases = await libraries.phrases.getPhrases(language);
 
-    // The app that started this sign-in (the same id the page already carries) can have its own look;
-    // an unknown or missing app uses the deployment's default.
-    const look =
-      (logtoUiCookie.appId ? settings.apps?.get(logtoUiCookie.appId) : undefined) ?? settings;
+    // The app that started this sign-in (the same id the page already carries, written by core into
+    // the `_logto` cookie from the real authorization request) can have its own look. The cookie is
+    // only a hint, and all it can select is a look an admin already set; the interaction's own client
+    // id would cost another read (see fork/README.md, "Which app id"). An unknown or missing app uses
+    // the deployment's default. The app's own setting goes on top of
+    // that. Pictures the page's security headers (set just before this) would block are dropped.
+    const look = dropBlockedImages(
+      applyLoadingScreen(
+        (logtoUiCookie.appId ? settings.apps?.get(logtoUiCookie.appId) : undefined) ?? settings,
+        loadingScreen
+      ),
+      trySafe(() => ctx.response.get('Content-Security-Policy')),
+      (type, source) => {
+        if (!blockedWarned.has(source) && blockedWarned.size < 500) {
+          blockedWarned.add(source);
+          consoleLog.warn(
+            `[loading-screen] the page's img-src blocks the ${type} picture ${source.slice(0, 40)}, using the animation`
+          );
+        }
+      }
+    );
 
     ctx.set('Content-Language', language);
 

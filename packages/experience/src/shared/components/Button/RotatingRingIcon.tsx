@@ -10,11 +10,11 @@ const round = (value: number) => Math.round(value * 10) / 10;
 
 // Social, passkey and avatar controls already share this entry point.
 const RotatingRingIcon = () => {
-  const { animation, size } = getLoaderSetting('button');
+  const { animation, size, image } = getLoaderSetting('button');
   const slot = animation === 'upstream' ? 32 : 24;
   const box = { width: round((size * 21) / slot), height: round((size * 20) / slot) };
 
-  return animation === 'upstream' ? (
+  return animation === 'upstream' && !image ? (
     <Ring className={RotatingRingIconStyles.icon} {...box} />
   ) : (
     <LoadingIcon type="button" {...box} />
