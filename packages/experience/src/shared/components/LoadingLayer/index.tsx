@@ -4,7 +4,7 @@ import { type CSSProperties } from 'react';
 
 import DynamicT from '@/shared/components/DynamicT';
 import { getLoaderSetting } from '@/shared/utils/experience-loaders';
-import { useIsLoaderImageFailed } from '@/shared/utils/loader-image';
+import { useLoaderImageStatus } from '@/shared/utils/loader-image';
 
 import LoadingIcon from './LoadingIcon';
 import LoadingMask from './LoadingMask';
@@ -47,15 +47,16 @@ const containers: Record<LoaderAnimation, string | undefined> = {
 
 export const LoadingIconWithContainer = () => {
   const { animation, size, image } = getLoaderSetting('page');
-  // An app's own picture needs no tile; if it fails to load, the animation brings its own.
-  const isImageFailed = useIsLoaderImageFailed(image?.src);
-  const isImageShown = Boolean(image) && !isImageFailed;
+  // With an app's own picture the tile keeps the footprint of the animation underneath, so nothing
+  // moves while the picture loads, fails or arrives; the tile is only drawn while the animation shows.
+  const status = useLoaderImageStatus(image?.src);
+  const isImageShown = Boolean(image) && status === 'loaded';
 
   return (
     <LoadingStatus
       type="page"
       size="section"
-      className={isImageShown ? undefined : containers[animation]}
+      className={classNames(containers[animation], isImageShown && styles.clearTile)}
       style={{ '--loader-size': `${size}px` }}
     />
   );

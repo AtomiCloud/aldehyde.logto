@@ -15,6 +15,8 @@ import LoadingLayer, { LoadingIcon, LoadingStatus } from '.';
 jest.mock('@/assets/images/wisp-loader.webp', () => 'wisp-moving.webp');
 jest.mock('@/assets/images/wisp-loader-still.webp', () => 'wisp-still.webp');
 
+const pictureSelector = 'img[referrerpolicy="no-referrer"]';
+
 const image = {
   src: 'https://cdn.example.com/spin.webp',
   still: 'https://cdn.example.com/spin.png',
@@ -89,12 +91,13 @@ describe('an app’s own loader picture', () => {
     expect(container.querySelector('style')).toBeNull();
   });
 
-  it('draws no tile around the page picture, but keeps the status text for readers', () => {
+  it('draws no tile once the page picture is on screen, but keeps the status text for readers', () => {
     withImage('page', { size: 80, image });
-    const { getByRole } = render(<LoadingLayer />);
+    const { container, getByRole } = render(<LoadingLayer />);
 
-    expect(getByRole('status').classList.contains('container')).toBe(false);
-    expect(getByRole('status').classList.contains('brandContainer')).toBe(false);
+    fireEvent.load(container.querySelector(pictureSelector)!);
+
+    expect(getByRole('status').classList.contains('clearTile')).toBe(true);
     expect(getByRole('status').textContent).toBe('Loading...');
     expect(getByRole('status').getAttribute('style')).toContain('--loader-size: 80px');
   });
@@ -128,7 +131,7 @@ describe('an app’s own loader picture', () => {
       withImage('page', { size: 96, image }, 'lazytax');
       const { container } = render(<LoadingLayer />);
 
-      fireEvent.error(container.querySelector('img')!);
+      fireEvent.error(container.querySelector(pictureSelector)!);
 
       expect(container.querySelector('[data-brand-loader="image"]')).toBeNull();
       const wisp = container.querySelector<HTMLElement>('[data-brand-loader="wisp"]');
@@ -140,18 +143,20 @@ describe('an app’s own loader picture', () => {
       withImage('page', { size: 32, image });
       const { container, getByRole } = render(<LoadingLayer />);
 
-      expect(getByRole('status').classList.contains('container')).toBe(false);
-      fireEvent.error(container.querySelector('img')!);
+      // The tile of the animation underneath is there from the start, and stays
+      expect(getByRole('status').classList.contains('container')).toBe(true);
+      fireEvent.error(container.querySelector(pictureSelector)!);
 
       expect(container.querySelector('.upstreamLoadingIcon')).not.toBeNull();
       expect(getByRole('status').classList.contains('container')).toBe(true);
+      expect(getByRole('status').classList.contains('clearTile')).toBe(false);
     });
 
     it('remembers it, so the next loader on the page does not ask for the broken file again', () => {
       withImage('button', { size: 24, image }, 'lazytax');
       const first = render(<LoadingIcon type="button" />);
 
-      fireEvent.error(first.container.querySelector('img')!);
+      fireEvent.error(first.container.querySelector(pictureSelector)!);
       first.unmount();
 
       const second = render(<LoadingIcon type="button" />);
@@ -168,13 +173,72 @@ describe('an app’s own loader picture', () => {
         </>
       );
 
-      const [firstImage] = container.querySelectorAll('img');
+      const [firstImage] = container.querySelectorAll(pictureSelector);
       act(() => {
         fireEvent.error(firstImage!);
       });
 
       expect(container.querySelectorAll('[data-brand-loader="image"]')).toHaveLength(0);
       expect(container.querySelectorAll('[data-brand-loader="butterfly"]')).toHaveLength(2);
+    });
+  });
+
+  describe('while the picture is still loading', () => {
+    it('draws the animation underneath at once, with the picture waiting invisible', () => {
+      withImage('page', { size: 96, image }, 'lazytax');
+      const { container } = render(<LoadingLayer />);
+      const box = container.querySelector<HTMLElement>('[data-brand-loader="image"]');
+      const wisp = box?.querySelector<HTMLElement>('[data-brand-loader="wisp"]');
+
+      expect(box?.getAttribute('data-image-status')).toBe('pending');
+      expect([wisp?.style.width, wisp?.style.height]).toEqual(['96px', '96px']);
+      expect(container.querySelector('img.imageWaiting')?.getAttribute('src')).toBe(image.src);
+    });
+
+    it('swaps to the picture when it has loaded, in the same box', () => {
+      withImage('page', { size: 96, image }, 'lazytax');
+      const { container } = render(<LoadingLayer />);
+
+      fireEvent.load(container.querySelector(pictureSelector)!);
+
+      const box = container.querySelector<HTMLElement>('[data-brand-loader="image"]');
+      expect(box?.getAttribute('data-image-status')).toBe('loaded');
+      expect(container.querySelector('[data-brand-loader="wisp"]')).toBeNull();
+      expect(container.querySelector('img.imageWaiting')).toBeNull();
+      expect([box?.style.width, box?.style.height]).toEqual(['96px', '96px']);
+    });
+
+    it('keeps the footprint of the page tile: pending, loaded and failed all have the same box', () => {
+      withImage('page', { size: 48, image }, 'snatcherseal');
+      const { container, getByRole } = render(<LoadingLayer />);
+
+      expect(getByRole('status').classList.contains('brandContainer')).toBe(true);
+      fireEvent.load(container.querySelector(pictureSelector)!);
+      // Same size class, only the tile colour goes away
+      expect(getByRole('status').classList.contains('brandContainer')).toBe(true);
+      expect(getByRole('status').classList.contains('clearTile')).toBe(true);
+    });
+
+    it('shows a picture that loaded before at once in the next loader', () => {
+      withImage('button', { size: 24, image }, 'lazytax');
+      const first = render(<LoadingIcon type="button" />);
+
+      fireEvent.load(first.container.querySelector(pictureSelector)!);
+      first.unmount();
+
+      const second = render(<LoadingIcon type="button" />);
+      expect(second.container.querySelector('[data-brand-loader="wisp"]')).toBeNull();
+      expect(second.container.querySelector('img.imageWaiting')).toBeNull();
+    });
+
+    it('falls back for good if the picture fails after being pending', () => {
+      withImage('button', { size: 24, image }, 'lazytax');
+      const { container } = render(<LoadingIcon type="button" />);
+
+      fireEvent.error(container.querySelector(pictureSelector)!);
+
+      expect(container.querySelector('[data-brand-loader="image"]')).toBeNull();
+      expect(container.querySelector('[data-brand-loader="butterfly"]')).not.toBeNull();
     });
   });
 
