@@ -3,9 +3,27 @@
 > Independent fork; not affiliated with or endorsed by Silverhand Inc. / Logto.
 
 This repository is a **pinned, CI-tested fork** of upstream
-[logto-io/logto](https://github.com/logto-io/logto) carrying exactly **five
+[logto-io/logto](https://github.com/logto-io/logto) carrying exactly **six
 functional patches** on top of a tracked upstream tag. Everything else in the tree
 is upstream, unmodified, so an upstream merge stays cheap.
+
+## Functional patch 6: Google connector accepts a list of client IDs
+
+One Logto can accept Google ID tokens from several OAuth clients, for example the web client and
+an iOS client whose native Google Sign-In tokens carry the iOS client ID as `aud`.
+
+- Code: [`packages/connectors/connector-google/src`](../packages/connectors/connector-google/src).
+  The config gains an optional `clientIds` (a JSON array of strings), shown in the Admin Console
+  as "Additional client IDs". The console saves an unset JSON field as `{}`, which means no extra
+  IDs. The connector now validates its config with a local guard that extends
+  `GoogleConnector.configGuard` from connector-kit; connector-kit itself is unchanged.
+- The ID-token (`credential`) audience check passes when `aud` is `clientId` or any entry in
+  `clientIds`. The signature and issuer checks, the authorization URI, the code exchange and
+  refresh (all still `clientId` and `clientSecret`) are unchanged. With `clientIds` empty or unset,
+  the check is exactly upstream's.
+- Tests: `packages/connectors/connector-google/src/index.test.ts` signs real ID tokens and verifies
+  them with jose: `aud` = `clientId` passes, `aud` in `clientIds` passes, an unlisted `aud` fails,
+  a wrong signature fails, and empty, unset or `{}` `clientIds` behave as before.
 
 ## Functional patch 5: Apple connector accepts a list of app IDs
 

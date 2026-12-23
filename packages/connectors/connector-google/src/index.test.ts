@@ -1,31 +1,39 @@
 import nock from 'nock';
 
 import { ConnectorError, ConnectorErrorCodes } from '@logto/connector-kit';
+import type * as Jose from 'jose';
 
-import { accessTokenEndpoint, authorizationEndpoint, userInfoEndpoint } from './constant.js';
-import createConnector, { getAccessToken } from './index.js';
 import { mockedConfig } from './mock.js';
 
 const getConfig = vi.fn().mockResolvedValue(mockedConfig);
 
+const mockedJwks = {
+  getSigningKey: vi.fn().mockResolvedValue({
+    publicKey: 'publicKey',
+  }),
+};
+const mockedPayload = {
+  sub: '1234567890',
+  name: 'John Wick',
+  given_name: 'John',
+  family_name: 'Wick',
+  email: 'john@silverhand.io',
+  email_verified: true,
+  picture: 'https://example.com/image.jpg',
+};
+const createRemoteJWKSet = vi.fn().mockReturnValue(mockedJwks);
+const jwtVerify = vi.fn().mockResolvedValue({ payload: mockedPayload });
+
 vi.mock('jose', () => ({
-  createRemoteJWKSet: vi.fn().mockReturnValue({
-    getSigningKey: vi.fn().mockResolvedValue({
-      publicKey: 'publicKey',
-    }),
-  }),
-  jwtVerify: vi.fn().mockResolvedValue({
-    payload: {
-      sub: '1234567890',
-      name: 'John Wick',
-      given_name: 'John',
-      family_name: 'Wick',
-      email: 'john@silverhand.io',
-      email_verified: true,
-      picture: 'https://example.com/image.jpg',
-    },
-  }),
+  createRemoteJWKSet,
+  jwtVerify,
 }));
+
+const jose = await vi.importActual<typeof Jose>('jose');
+const { accessTokenEndpoint, authorizationEndpoint, userInfoEndpoint } = await import(
+  './constant.js'
+);
+const { default: createConnector, getAccessToken } = await import('./index.js');
 
 describe('google connector', () => {
   describe('getAuthorizationUri', () => {
@@ -211,5 +219,103 @@ describe('google connector', () => {
         connector.getUserInfo({ code: 'code', redirectUri: '' }, vi.fn())
       ).rejects.toThrow();
     });
+  });
+});
+
+// Sign real tokens and verify them with jose, so the `aud` check itself is under test.
+const { privateKey, publicKey } = await jose.generateKeyPair('RS256');
+const jwks = jose.createLocalJWKSet({
+  keys: [{ ...(await jose.exportJWK(publicKey)), kid: 'test', alg: 'RS256' }],
+});
+
+const signIdToken = async (audience: string, key: CryptoKey = privateKey) =>
+  new jose.SignJWT({ email: 'foo@bar.com', email_verified: true })
+    .setProtectedHeader({ alg: 'RS256', kid: 'test' })
+    .setIssuer('https://accounts.google.com')
+    .setSubject('userId')
+    .setAudience(audience)
+    .setIssuedAt()
+    .setExpirationTime('5m')
+    .sign(key);
+
+const getUserInfoWith = async (
+  config: Record<string, unknown>,
+  audience: string,
+  key?: CryptoKey
+) => {
+  const connector = await createConnector({ getConfig: vi.fn().mockResolvedValue(config) });
+  return connector.getUserInfo({ credential: await signIdToken(audience, key) }, vi.fn());
+};
+
+describe('ID token audience', () => {
+  const clientId = 'web.apps.googleusercontent.com';
+  const iosClientId = 'ios.apps.googleusercontent.com';
+  const config = { clientId, clientSecret: 'secret' };
+
+  beforeEach(() => {
+    createRemoteJWKSet.mockReturnValue(jwks);
+    jwtVerify.mockImplementation(jose.jwtVerify);
+  });
+
+  afterEach(() => {
+    createRemoteJWKSet.mockReset().mockReturnValue(mockedJwks);
+    jwtVerify.mockReset().mockResolvedValue({ payload: mockedPayload });
+  });
+
+  it.each([
+    ['without `clientIds`', {}],
+    ['with empty `clientIds`', { clientIds: [] }],
+    ['with `clientIds` saved as `{}` by the console', { clientIds: {} }],
+    ['with `clientIds`', { clientIds: [iosClientId] }],
+  ])('should accept `aud` equal to `clientId` %s', async (_, extra) => {
+    await expect(getUserInfoWith({ ...config, ...extra }, clientId)).resolves.toMatchObject({
+      id: 'userId',
+      email: 'foo@bar.com',
+    });
+  });
+
+  it('should accept `aud` listed in `clientIds`', async () => {
+    await expect(
+      getUserInfoWith(
+        { ...config, clientIds: ['android.apps.googleusercontent.com', iosClientId] },
+        iosClientId
+      )
+    ).resolves.toMatchObject({ id: 'userId', email: 'foo@bar.com' });
+  });
+
+  it.each([
+    ['without `clientIds`', {}],
+    ['with empty `clientIds`', { clientIds: [] }],
+    ['with `clientIds` saved as `{}` by the console', { clientIds: {} }],
+    ['with `clientIds` that do not list it', { clientIds: ['android.apps.googleusercontent.com'] }],
+  ])('should reject `aud` that is not listed %s', async (_, extra) => {
+    await expect(getUserInfoWith({ ...config, ...extra }, iosClientId)).rejects.toThrow(
+      'unexpected "aud" claim value'
+    );
+  });
+
+  it('should reject a token signed by another key even if `aud` is listed', async () => {
+    const other = await jose.generateKeyPair('RS256');
+    await expect(
+      getUserInfoWith({ ...config, clientIds: [iosClientId] }, iosClientId, other.privateKey)
+    ).rejects.toThrow('signature verification failed');
+  });
+
+  it('should keep using `clientId` for the authorization URI', async () => {
+    const connector = await createConnector({
+      getConfig: vi.fn().mockResolvedValue({ ...config, clientIds: [iosClientId] }),
+    });
+    const authorizationUri = await connector.getAuthorizationUri(
+      {
+        state: 'some_state',
+        redirectUri: 'http://localhost:3000/callback',
+        connectorId: 'some_connector_id',
+        connectorFactoryId: 'some_connector_factory_id',
+        jti: 'some_jti',
+        headers: {},
+      },
+      vi.fn()
+    );
+    expect(new URL(authorizationUri).searchParams.get('client_id')).toEqual(clientId);
   });
 });
