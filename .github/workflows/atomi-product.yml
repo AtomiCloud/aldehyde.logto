@@ -55,7 +55,7 @@ jobs:
       - name: Build patched package and its deps
         run: pnpm --filter "@logto/core..." build
       - name: Lint the fork patch
-        run: pnpm --filter @logto/core exec eslint --ext .ts src/boot-seed src/index.ts src/utils/experience-brand.ts src/utils/experience-loaders.ts src/utils/experience-apps.ts src/middleware/koa-experience-ssr.ts src/middleware/koa-account-center-ssr.ts src/utils/experience-loading-screen.ts src/utils/experience-loading-screen.test.ts src/queries/loading-screen.ts src/middleware/koa-experience-ssr.loading-screen.test.ts
+        run: pnpm --filter @logto/core exec eslint --ext .ts src/boot-seed src/index.ts src/utils/experience-brand.ts src/utils/experience-loaders.ts src/utils/experience-apps.ts src/middleware/koa-experience-ssr.ts src/middleware/koa-account-center-ssr.ts src/utils/experience-loading-screen.ts src/utils/experience-loading-screen.test.ts src/queries/loading-screen.ts src/utils/experience-loading-screen.slow.test.ts src/middleware/koa-experience-ssr.loading-screen.test.ts
       - name: Type-check the patched package
         run: pnpm --filter @logto/core build:test
       - name: Product brand, loader settings and per-app looks reach the sign-in and account pages
@@ -66,7 +66,7 @@ jobs:
           pnpm exec jest --runInBand build/utils/experience-brand.test.js \
             build/utils/experience-loaders.test.js build/utils/experience-apps.test.js \
             build/middleware/koa-experience-ssr.test.js build/middleware/koa-account-center-ssr.test.js \
-            build/utils/experience-loading-screen.test.js build/middleware/koa-experience-ssr.loading-screen.test.js
+            build/utils/experience-loading-screen.test.js build/utils/experience-loading-screen.slow.test.js build/middleware/koa-experience-ssr.loading-screen.test.js
       - name: Per-app loading screen checks (picture URL, security headers) in schemas
         run: |
           pnpm --filter @logto/schemas exec eslint src/types/loading-screen.ts src/types/loading-screen.test.ts src/types/ssr.ts
