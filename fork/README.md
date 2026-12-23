@@ -176,8 +176,10 @@ curl -X PATCH "$ENDPOINT/api/applications/$APP_ID/custom-data" \
   appears before a visitor notices. Past the deadline, or on an error, the page is served at once with
   the default look and the late answer is dropped. A slow lookup cannot be cancelled from core, so it
   keeps its connection until the database answers; to keep a slow database from handing the pool to
-  these lookups, **at most 4 timed-out lookups wait at once** (and at most 8 lookups in flight in
-  total, of a pool of 20 connections by default); pages beyond that skip the lookup until some answer.
+  these lookups, **at most 8 lookups are ever in flight at once** (a strict bound, of a pool of 20
+  connections by default), and **once 4 lookups have timed out and still wait, new ones are skipped**
+  until some answer (a threshold checked when a lookup starts, not a strict count of late ones: lookups
+  that were already running may time out after it). Skipped pages get the default look.
   A healthy database never reaches either (a healthy lookup lasts a few milliseconds).
   Skipping and timing out log one line a minute at most (`could not read the loading screen of an application (...)`).
 - **Which app id:** the id comes from the `_logto` cookie that core wrote itself from the real
@@ -240,11 +242,15 @@ reduced motion (stills, no spinning) and the brand name is read as core reads it
 
 **Two sessions on one app never lose data.** The Settings form saves `customData` by replacing it
 (upstream), so the Console now sends it **only when the person edited that box**; every other Settings
-save leaves `custom_data` alone. When the box was edited, Save first reads the stored application and, if
-its `custom_data` is no longer what the page last knew (another session or an operator changed it), it
-saves **nothing**, says so, and asks the person to reload and edit again. The Loading screen section saves
-through the merge route, so it never overwrites another key either. Tiny window left: between that read
-and the replace itself (the API has no version check). SAML apps use a different details page that has
+save leaves `custom_data` alone. When the box was edited, Save calls the new
+`PUT /api/applications/:id/custom-data` with `{"expected": <what the page last knew>, "customData":
+<the edited text>}`. The database applies it in **one statement** (`update ... where id = ... and
+custom_data = expected`, `jsonb` equality, key order ignored), so of two requests that overlap
+exactly, one wins and the other gets **409** and changes nothing: the Console says so and asks the
+person to reload and edit again. There is no window between a read and the replace. The Loading screen
+section saves through the merge route (`PATCH .../custom-data`, one atomic `||`), so it never
+overwrites another key either, and moves the page's expectation by its own key only (as stored: a
+reset stores `null`, and the expectation keeps that `null`). SAML apps use a different details page that has
 no Loading screen section; their sign-in pages use the default look (the setting itself still works by
 API if someone writes it). Its text
 is plain English in the new files, not in the phrases packages (no edits to upstream phrase files).
