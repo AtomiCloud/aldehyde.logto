@@ -154,13 +154,14 @@ curl -X PATCH "$ENDPOINT/api/applications/$APP_ID/custom-data" \
   means "not set" and is read silently.
 - **Do not use `PATCH /api/applications/{id}` with `customData` for this:** that route **replaces**
   the whole `custom_data` (upstream behaviour; the Console's Settings "Custom data" box uses it). Use the
-  `/custom-data` route above, which merges.
+  `/custom-data` route above, which merges. A merge is one atomic statement, so two clients that patch
+  different keys at the same time never lose each other's keys.
 - **Never send the rest of `custom_data` back.** Send only `loadingScreen`.
 
 **What core does with it:**
 
 - **Where it is read:** the sign-in page reads the app id from the sign-in flow cookie (the id the page
-  already carries) and runs one primary-key lookup of that one key,
+  already carries; see "Which app id" below) and runs one primary-key lookup of that one key,
   `select custom_data -> 'loadingScreen' from applications where id = $1`
   ([`queries/loading-screen.ts`](../packages/core/src/queries/loading-screen.ts)), in parallel with the
   queries the page already runs. **Chosen: no cache.** The lookup is one row by primary key and adds
@@ -168,6 +169,25 @@ curl -X PATCH "$ENDPOINT/api/applications/$APP_ID/custom-data" \
   only add a delay. The page's existing app query (`application_sign_in_experiences`) does not carry
   `custom_data` and only has rows for apps with a sign-in experience, so it was not reused (and
   changing it would mean editing upstream code).
+- **Never slows or blocks sign-in.** The lookup has a **150 ms deadline**, counted from when it
+  starts and in parallel with the page's own queries, so it can only add time if it is the slowest of
+  them, and at most 150 ms. Why 150 ms: a primary-key read of one key takes a few milliseconds even on a
+  remote database, so 150 ms is generous for a healthy database and still short enough that the page
+  appears before a visitor notices. Past the deadline, or on an error, the page is served at once with
+  the default look and the late answer is dropped. A slow lookup cannot be cancelled from core, so it
+  keeps its connection until the database answers; to keep a slow database from handing the pool to
+  these lookups, **at most 4 timed-out lookups wait at once** (and at most 8 lookups in flight in
+  total, of a pool of 20 connections by default); pages beyond that skip the lookup until some answer.
+  A healthy database never reaches either (a healthy lookup lasts a few milliseconds).
+  Skipping and timing out log one line a minute at most (`could not read the loading screen of an application (...)`).
+- **Which app id:** the id comes from the `_logto` cookie that core wrote itself from the real
+  authorization request (`client_id`) when the sign-in started. The id of the real sign-in interaction
+  is not read instead: it lives in the OIDC provider's interaction record (one more database read) and
+  in the `_interaction` cookie, whose format is a Logto patch inside the OIDC library, so using it
+  would add a second lookup or tie this patch to that format. The cookie can be edited by the visitor,
+  but all it can do is select a look an admin has already set for some app of the same tenant (the
+  lookup stays inside the tenant), and show it to that visitor only. Revisit this if a look ever
+  holds anything that is not meant for visitors.
 - **Unknown, missing or forged app ids** get the default: the lookup finds no row and the look is the
   `ATOMI_EXPERIENCE_APPS` entry or the deployment default. The cookie only picks which look to draw.
   **Nothing else from `custom_data` leaves the database or reaches the page**: the query selects only
@@ -179,9 +199,13 @@ curl -X PATCH "$ENDPOINT/api/applications/$APP_ID/custom-data" \
   logged as **one** warning (`[loading-screen] ...`) until they change or are fixed, never one per
   page load; a failing database logs at most once a minute. Quoted values are cut to 40 characters.
 - **The picture:**
+  - **Who sets it:** picture addresses are set by admins of the tenant, who can already add custom
+    CSS and custom content to the same pages, so there is no filter for private or internal addresses
+    (core never fetches the picture; the visitor's browser does). The `<img>` is drawn with
+    `referrerpolicy="no-referrer"`, so the visitor's page address is not sent to the picture's host.
   - The URL is checked in [`schemas/src/types/loading-screen.ts`](../packages/schemas/src/types/loading-screen.ts)
     (the Admin Console uses the same check): absolute `https://` only, a dotted domain name (no IP
-    address, no `localhost`), an optional port, no username or password, no `#fragment`, at most 2048
+    address, no `localhost`), an optional port (the default `:443` is accepted and dropped), no username or password, no `#fragment`, at most 2048
     characters, and only plain URL characters (no quotes, angle brackets, backslashes, spaces, braces or
     control characters). It is sent to the page in its canonical form. Core never fetches it, so it
     cannot check the file type: a wrong file simply fails to load.
@@ -191,18 +215,38 @@ curl -X PATCH "$ENDPOINT/api/applications/$APP_ID/custom-data" \
   - **Security headers:** the sign-in page sends `img-src 'self' data: https: blob:`, which allows any
     `https:` picture. Core also reads the page's own `Content-Security-Policy` header at render time
     and drops a picture the policy would block (logged once), so a blocked picture draws the animation
-    instead of an empty box.
-  - **No layout shift:** the box has the loader's size from the first paint. If the picture fails to
-    load (or a still fails), the animation underneath is drawn in the same box, and the failure is
-    remembered for the page so a busy button does not ask for a broken file again and again.
-  - A page loader with a picture has no tile around it; the picture's own shape shows.
+    instead of an empty box. That check is a small CSP reader, not a full engine: it ignores path
+    restrictions and `'self'`, so the browser has the last word, and a picture it refuses falls back
+    to the animation like any picture that fails to load.
+  - **A slow picture never leaves a blank box:** the animation underneath is drawn in the box at
+    once, the picture loads invisibly on top of it, and when it has loaded it takes the box (the
+    result is remembered for the page). If it fails to load (or a still fails), the animation stays,
+    and the failure is remembered so a busy button does not ask for a broken file again and again.
+    The box has the loader's size from the first paint in all three states, so nothing shifts.
+  - A page loader with a picture keeps the footprint of the animation's tile, and draws no tile once
+    the picture is on screen; the picture's own shape shows.
 - **The account page** (`koa-account-center-ssr.ts`) has no app id it can trust (it is a different
   app and sets no sign-in flow cookie), so it keeps the deployment default and never reads an app's
   setting. A picture or look set on an app shows on that app's sign-in pages only.
 
 **The Admin Console:** the application's **Settings** tab has a "Loading screen" section (animation
 per type, size, own picture URL and still, a live preview, Save, Discard and Reset). It has its own Save
-button and sends only the `loadingScreen` key, so it never touches the rest of `custom_data`. Its text
+button and sends only the `loadingScreen` key, through the merge route, so it never touches the rest of
+`custom_data`. Saving it from the form rewrites that key from what the form shows (keys the form does
+not know are not kept). The preview shows what visitors really get: with a brand chosen it draws that
+brand's preset plus the app's pieces; with no brand, a piece that is not set here is shown as "Set by the
+deployment" (the console cannot see the deployment's settings), never as upstream's look. It follows
+reduced motion (stills, no spinning) and the brand name is read as core reads it (trimmed, any case).
+
+**Two sessions on one app never lose data.** The Settings form saves `customData` by replacing it
+(upstream), so the Console now sends it **only when the person edited that box**; every other Settings
+save leaves `custom_data` alone. When the box was edited, Save first reads the stored application and, if
+its `custom_data` is no longer what the page last knew (another session or an operator changed it), it
+saves **nothing**, says so, and asks the person to reload and edit again. The Loading screen section saves
+through the merge route, so it never overwrites another key either. Tiny window left: between that read
+and the replace itself (the API has no version check). SAML apps use a different details page that has
+no Loading screen section; their sign-in pages use the default look (the setting itself still works by
+API if someone writes it). Its text
 is plain English in the new files, not in the phrases packages (no edits to upstream phrase files).
 Code: `packages/console/src/pages/ApplicationDetails/ApplicationDetailsContent/LoadingScreen/`.
 
