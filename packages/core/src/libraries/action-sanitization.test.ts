@@ -1,6 +1,7 @@
 import {
   InteractionEvent,
   LogtoActionKey,
+  MfaFactor,
   SignInIdentifier,
   VerificationType,
 } from '@logto/schemas';
@@ -10,6 +11,7 @@ import {
   buildSafeActionErrorSummary,
   toLoggableActionEvent,
   toLoggableActionResult,
+  toLoggableActionResultIssues,
 } from './action-sanitization.js';
 
 describe('toLoggableActionEvent', () => {
@@ -88,6 +90,65 @@ describe('toLoggableActionEvent', () => {
     }
   });
 
+  it('keeps only allowlisted fields from pre-register events', () => {
+    const event = toLoggableActionEvent(LogtoActionKey.PreRegister, {
+      key: LogtoActionKey.PreRegister,
+      interactionEvent: InteractionEvent.Register,
+      verificationTypes: [VerificationType.EmailVerificationCode],
+      applicationId: 'app_id',
+      user: {
+        username: 'new_user',
+        primaryEmail: 'new_user@example.com',
+        primaryPhone: '+1234567890',
+        name: 'Private Display Name',
+        avatar: 'https://example.com/private-avatar.png',
+        profile: { familyName: 'PrivateFamily' },
+        customData: { secretNote: 'private-custom-data' },
+        socialIdentity: {
+          target: 'google',
+          userInfo: { id: 'social_user_id', email: 'social@example.com' },
+        },
+        ssoIdentity: {
+          issuer: 'https://sso.example.com',
+          identityId: 'sso_identity_id',
+          detail: { secret: 'sso-detail' },
+        },
+      },
+      request: {
+        ip: '203.0.113.1',
+        userAgent: 'PrivateAgent/1.0',
+      },
+    });
+
+    expect(event).toEqual({
+      key: LogtoActionKey.PreRegister,
+      interactionEvent: InteractionEvent.Register,
+      verificationTypes: [VerificationType.EmailVerificationCode],
+      applicationId: 'app_id',
+      user: {
+        username: 'new_user',
+        primaryEmail: 'new_user@example.com',
+        primaryPhone: '+1234567890',
+      },
+    });
+
+    const serialized = JSON.stringify(event);
+    for (const leaked of [
+      'Private Display Name',
+      'private-avatar.png',
+      'PrivateFamily',
+      'private-custom-data',
+      'social_user_id',
+      'sso.example.com',
+      'sso_identity_id',
+      'sso-detail',
+      '203.0.113.1',
+      'PrivateAgent/1.0',
+    ]) {
+      expect(serialized).not.toContain(leaked);
+    }
+  });
+
   it('degrades to the action key when the event shape does not match', () => {
     expect(
       toLoggableActionEvent(LogtoActionKey.PostSignIn, { unexpected: 'private value' })
@@ -138,6 +199,40 @@ describe('toLoggableActionResult', () => {
       userFields: ['primaryEmail', 'name'],
       unknownFieldCount: 2,
     });
+  });
+
+  it('never reports migrated MFA credentials', () => {
+    const secret = 'JBSWY3DPEHPK3PXP';
+    const backupCode = 'd94c2f29ae';
+    const result = toLoggableActionResult({
+      action: 'createUser',
+      passwordVerified: true,
+      user: {
+        name: 'Foo',
+      },
+      mfaVerifications: [
+        { type: MfaFactor.TOTP, secret },
+        { type: MfaFactor.BackupCode, codes: [backupCode] },
+        {
+          type: MfaFactor.WebAuthn,
+          credentialId: 'credential-id',
+          publicKey: 'public-key',
+          counter: 0,
+        },
+      ],
+    });
+
+    expect(result).toEqual({
+      passwordVerified: true,
+      userFields: ['name'],
+      unknownFieldCount: 0,
+    });
+
+    const serialized = JSON.stringify(result);
+    expect(serialized).not.toContain(secret);
+    expect(serialized).not.toContain(backupCode);
+    expect(serialized).not.toContain('credential-id');
+    expect(serialized).not.toContain('public-key');
   });
 
   it('does not report a forged passwordVerified as verified', () => {
@@ -265,5 +360,53 @@ describe('buildActionTelemetryError', () => {
       name: 'ActionExecutionError',
       message: 'Action execution failed.',
     });
+  });
+});
+
+describe('toLoggableActionResultIssues', () => {
+  it('keeps known field paths and drops issue messages and received values', () => {
+    const issues = toLoggableActionResultIssues([
+      {
+        code: 'invalid_type',
+        path: ['mfaVerifications', 2, 'secret'],
+        expected: 'string',
+        received: 'number',
+        message: 'leaked-message',
+      },
+      {
+        code: 'invalid_literal',
+        path: ['passwordVerified'],
+        expected: true,
+        received: 'leaked-received',
+        message: 'Invalid literal value',
+      },
+    ]);
+
+    expect(issues).toEqual([
+      { path: ['mfaVerifications', 2, 'secret'], code: 'invalid_type' },
+      { path: ['passwordVerified'], code: 'invalid_literal' },
+    ]);
+    expect(JSON.stringify(issues)).not.toContain('leaked');
+  });
+
+  it('cuts paths at the first segment authored by the script', () => {
+    expect(
+      toLoggableActionResultIssues(
+        [{ code: 'custom', path: ['customData', 'leaked-key', 'profile', 0], message: '' }],
+        ['user']
+      )
+    ).toEqual([{ path: ['user', 'customData', '*'], code: 'custom' }]);
+  });
+
+  it('caps the number of issues', () => {
+    expect(
+      toLoggableActionResultIssues(
+        Array.from({ length: 12 }, (_, index) => ({
+          code: 'custom' as const,
+          path: ['mfaVerifications', index],
+          message: '',
+        }))
+      )
+    ).toHaveLength(10);
   });
 });

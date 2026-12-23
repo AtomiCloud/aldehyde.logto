@@ -20,7 +20,7 @@
 #   no-signature-planted  builds the image with the page-only patch reverted and
 #                         proves the no-signature probe sees the line on BOTH pages
 #                         (so a green no-signature check is not vacuous)
-#   rebase-exercise       disposable v1.41.0 -> v1.46.0 functional-patch replay
+#   rebase-exercise       disposable v1.46.0 -> v1.47.0 functional-patch replay
 #                         with the real-Postgres harness green
 #   image                 gated multi-arch (amd64+arm64) publication of the
 #                         commit-specific tags plus a reported digest; the bare
@@ -42,7 +42,7 @@ concurrency:
 env:
   REGISTRY_IMAGE: ghcr.io/atomicloud/aldehyde.logto
   NODE_VERSION: ^26.12.1
-  PNPM_VERSION: "10"
+  PNPM_VERSION: "12"
 
 jobs:
   patch-quality:
@@ -192,7 +192,7 @@ jobs:
           pnpm-version: ${{ env.PNPM_VERSION }}
           node-version: ${{ env.NODE_VERSION }}
       - name: Replay the old monthly pin onto the current pin and run the suite
-        run: bash fork/rebase-exercise.sh refs/tags/v1.41.0 refs/tags/v1.46.0
+        run: bash fork/rebase-exercise.sh refs/tags/v1.46.0 refs/tags/v1.47.0
 
   image:
     # Branch pushes, release tags and reruns of one commit must not race between
@@ -224,7 +224,7 @@ jobs:
           set -euo pipefail
           # shellcheck disable=SC1091
           . fork/UPSTREAM_REF
-          version="${UPSTREAM_REF#refs/tags/v}"   # refs/tags/v1.46.0 -> 1.46.0
+          version="${UPSTREAM_REF#refs/tags/v}"   # refs/tags/v1.47.0 -> 1.47.0
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "UPSTREAM_REF must pin a bare version" >&2; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "fork_tag=${version}-atomi.${GITHUB_SHA}" >> "$GITHUB_OUTPUT"

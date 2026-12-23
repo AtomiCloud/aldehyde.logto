@@ -5,7 +5,7 @@
 This repository is a **pinned, CI-tested fork** of upstream
 [logto-io/logto](https://github.com/logto-io/logto) carrying exactly **four
 functional patches** on top of a tracked upstream tag. Everything else in the tree
-is upstream, unmodified, so the monthly rebase stays cheap.
+is upstream, unmodified, so an upstream merge stays cheap.
 
 ## Functional patch 3: per-product loaders and busy buttons
 
@@ -229,8 +229,8 @@ Recorded in [`fork/UPSTREAM_REF`](UPSTREAM_REF):
 | field | value |
 | --- | --- |
 | upstream | `https://github.com/logto-io/logto.git` |
-| ref | `refs/tags/v1.46.0` |
-| commit | `d179bf9d2d51104236a342b90c2841df66e4ba5b` |
+| ref | `refs/tags/v1.47.0` |
+| commit | `19e6c8f689d560e129e86943cea870b6e74c2a24` |
 
 ## Deployment requirement (UID/GID 10001 + writable alteration-scripts)
 
@@ -249,8 +249,8 @@ writable mount.
 ## Image publication and release tags
 
 Every gated push to `aldehyde` publishes only commit-specific image tags:
-`sha-<full commit SHA>` and `1.46.0-atomi.<full commit SHA>` (with the version
-derived from `fork/UPSTREAM_REF`). It does **not** update the bare `1.46.0` tag
+`sha-<full commit SHA>` and `1.47.0-atomi.<full commit SHA>` (with the version
+derived from `fork/UPSTREAM_REF`). It does **not** update the bare `1.47.0` tag
 used by existing deployments. Merging a fork patch therefore requires an explicit
 image-reference change before an existing deployment consumes it.
 
@@ -271,37 +271,27 @@ the commit-specific fork tag.
 
 To deploy a fork build with the consuming chart, set `image.tag` to one of its
 commit-specific tags and `image.alterationTarget` to the bare upstream version
-(for example `1.46.0`). Prefer pinning the reported digest where supported.
+(for example `1.47.0`). Prefer pinning the reported digest where supported.
 
-## Monthly rebase
+## Upgrading upstream
 
-The fork is rebased onto the newest upstream stable tag once a month using
-[`fork/rebase.sh`](rebase.sh):
+An upgrade is a plain `git merge` of the new upstream release tag:
 
 ```bash
-fork/rebase.sh --dry-run v1.42.0   # fetch + preview the replay, no changes
-fork/rebase.sh v1.42.0             # rebase --onto, re-pin, rebuild, re-test
+fork/upgrade.sh v1.48.0   # merge, re-pin, rebuild, re-test
 ```
 
-The script cherry-picks the fork commits (only those that descend from the old pin) onto `<new>`,
-rewrites `fork/UPSTREAM_REF`, then rebuilds and re-runs the integration harness —
-so a rebase is never done until the patch still passes. Conflicts, if any, are
-confined to the files the four functional patches touch (boot-seed + its hook,
-the `LogtoSignature` component + its account-center unit test, and the experience
-loader/button components + their unit tests, and the test-account/passcode gate
-and experience/legacy interaction commit guards). Two upstream CI
-files also carry small fork edits: `.github/workflows/commitlint.yml` (lints the fork's
-own commits only) and `.scripts/package.sh` (packages a checkout not named `logto`).
+Conflicts, if any, are confined to the files the fork edits: the boot-seed and its hook, the
+`LogtoSignature` component and its account-center unit test, the experience loader and button
+components and their unit tests, the test-account guards, `.github/workflows/commitlint.yml` and
+`.scripts/package.sh`.
 
-The replay rewrites history, so the script ends with a `merge -s ours` of the
-replaced fork head: the tree stays exactly the replayed one, and `aldehyde` only
-ever **fast-forwards**. **Never force-push `aldehyde`**: push the result as a new
-branch (for example `rebase/v1.46.0`), open a PR into `aldehyde`, and let CI plus
-review pass there. Because of that merge, the next replay takes only commits that
-descend from the pin (`--ancestry-path`), so the replaced commits are never replayed
-twice. Land the PR with a plain push of its head or GitHub's **merge commit**; never
-**squash** or **rebase-merge** (both drop the pin from the history and break the next
-replay and the post-merge `rebase-exercise`).
+Upstream tests stay as upstream wrote them. Change one only where the fork changes that behaviour on
+purpose, and say why in the test.
+
+**Never force-push `aldehyde`.** Push a new branch, open a PR, and land it with GitHub's **merge
+commit**. Never **squash** or **rebase-merge**: both make git forget which upstream release the fork
+contains, so the next merge would conflict everywhere.
 
 ## Test coverage & boundary
 
@@ -325,7 +315,7 @@ CI is [`.github/workflows/atomi-product.yml`](../.github/workflows/atomi-product
 | that check is not vacuous | same tree with only the page patch reverted must show the signature on both pages | `no-signature-planted` job |
 | account-center branding unit test | upstream jest test, updated to expect no signature | `patch-quality` job |
 | seal loaders + Shimmer busy buttons | focused experience jest tests + component lint/stylelint | `patch-quality` job |
-| old-pin to current-pin monthly replay | disposable `v1.41.0 -> v1.46.0` rebase + harness | `rebase-exercise` job |
+| old-pin to current-pin monthly replay | disposable `v1.46.0 -> v1.47.0` rebase + harness | `rebase-exercise` job |
 | multi-arch image (amd64 + arm64), commit-specific tags + digest; bare version only on explicit release | gated `docker/build-push-action` after every preceding job | `image` job |
 
 `jwt-customizer` and `magic-link` remain unmodified upstream features. The fork
@@ -362,5 +352,5 @@ fork/harness/run.sh        # requires docker
 fork/harness/image-sit.sh aldehyde-product-sit:local
 fork/harness/no-signature.sh aldehyde-product-sit:local
 fork/harness/no-signature.sh <unpatched-image> --expect-signature
-fork/rebase-exercise.sh refs/tags/v1.41.0 refs/tags/v1.46.0
+fork/rebase-exercise.sh refs/tags/v1.46.0 refs/tags/v1.47.0
 ```

@@ -2,6 +2,8 @@ import { readFile } from 'node:fs/promises';
 
 import type { UserAssets } from '@logto/schemas';
 import {
+  ManagementApiScope,
+  StorageProvider,
   userAssetsGuard,
   userAssetsServiceStatusGuard,
   allowUploadMimeTypes,
@@ -14,6 +16,7 @@ import { object } from 'zod';
 
 import RequestError from '#src/errors/RequestError/index.js';
 import koaGuard from '#src/middleware/koa-guard.js';
+import koaManagementApiPermission from '#src/middleware/koa-management-api-permission.js';
 import SystemContext from '#src/tenants/SystemContext.js';
 import assertThat from '#src/utils/assert-that.js';
 import { getConsoleLogFromContext } from '#src/utils/console.js';
@@ -27,6 +30,7 @@ export default function userAssetsRoutes<T extends ManagementApiRouter>(
 ) {
   router.get(
     '/user-assets/service-status',
+    koaManagementApiPermission(ManagementApiScope.ReadTenantSettings),
     koaGuard({
       response: userAssetsServiceStatusGuard,
     }),
@@ -77,6 +81,11 @@ export default function userAssetsRoutes<T extends ManagementApiRouter>(
       assertThat(storageProviderConfig, 'storage.not_configured');
 
       const userId = ctx.auth.id;
+      const { publicUrl } = storageProviderConfig;
+      const isPublic =
+        storageProviderConfig.provider === StorageProvider.S3Storage
+          ? storageProviderConfig.isPublic
+          : undefined;
       const uploadFile = buildUploadFile(storageProviderConfig);
       const objectKey = `${tenantId}/${userId}/${format(
         new Date(),
@@ -86,7 +95,8 @@ export default function userAssetsRoutes<T extends ManagementApiRouter>(
       try {
         const { url } = await uploadFile(await readFile(file.filepath), objectKey, {
           contentType: file.mimetype,
-          publicUrl: storageProviderConfig.publicUrl,
+          publicUrl,
+          isPublic,
         });
 
         const result: UserAssets = {
