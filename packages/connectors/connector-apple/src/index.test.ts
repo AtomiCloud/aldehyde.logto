@@ -1,17 +1,20 @@
 import { ConnectorError, ConnectorErrorCodes } from '@logto/connector-kit';
+import type * as Jose from 'jose';
 
 import { mockedConfig } from './mock.js';
 
 const getConfig = vi.fn().mockResolvedValue(mockedConfig);
 
 const jwtVerify = vi.fn();
+const createRemoteJWKSet = vi.fn();
 
 vi.mock('jose', () => ({
   jwtVerify,
-  createRemoteJWKSet: vi.fn(),
+  createRemoteJWKSet,
 }));
 
-const { authorizationEndpoint } = await import('./constant.js');
+const jose = await vi.importActual<typeof Jose>('jose');
+const { authorizationEndpoint, issuer } = await import('./constant.js');
 const { default: createConnector } = await import('./index.js');
 
 describe('getAuthorizationUri', () => {
@@ -192,5 +195,105 @@ describe('getUserInfo', () => {
     await expect(connector.getUserInfo({ id_token: 'id_token' }, vi.fn())).rejects.toStrictEqual(
       new ConnectorError(ConnectorErrorCodes.SocialIdTokenInvalid)
     );
+  });
+});
+
+// Sign real tokens and verify them with jose, so the `aud` check itself is under test.
+const { privateKey, publicKey } = await jose.generateKeyPair('RS256');
+const jwks = jose.createLocalJWKSet({
+  keys: [{ ...(await jose.exportJWK(publicKey)), kid: 'test', alg: 'RS256' }],
+});
+
+const signIdToken = async (audience: string) =>
+  new jose.SignJWT({ email: 'foo@bar.com', email_verified: true })
+    .setProtectedHeader({ alg: 'RS256', kid: 'test' })
+    .setIssuer(issuer)
+    .setSubject('userId')
+    .setAudience(audience)
+    .setIssuedAt()
+    .setExpirationTime('5m')
+    .sign(privateKey);
+
+const getUserInfoWith = async (config: Record<string, unknown>, audience: string) => {
+  const connector = await createConnector({ getConfig: vi.fn().mockResolvedValue(config) });
+  return connector.getUserInfo({ id_token: await signIdToken(audience) }, vi.fn());
+};
+
+describe('ID token audience', () => {
+  const clientId = 'com.example.web';
+  const bundleId = 'com.example.ios';
+
+  beforeEach(() => {
+    createRemoteJWKSet.mockReturnValue(jwks);
+    jwtVerify.mockImplementation(jose.jwtVerify);
+  });
+
+  afterEach(() => {
+    jwtVerify.mockReset();
+    createRemoteJWKSet.mockReset();
+  });
+
+  it.each([
+    ['without `clientIds`', {}],
+    ['with empty `clientIds`', { clientIds: [] }],
+    ['with `clientIds` saved as `{}` by the console', { clientIds: {} }],
+    ['with `clientIds`', { clientIds: [bundleId] }],
+  ])('should accept `aud` equal to `clientId` %s', async (_, extra) => {
+    await expect(getUserInfoWith({ clientId, ...extra }, clientId)).resolves.toMatchObject({
+      id: 'userId',
+      email: 'foo@bar.com',
+    });
+  });
+
+  it('should accept `aud` listed in `clientIds`', async () => {
+    await expect(
+      getUserInfoWith({ clientId, clientIds: ['com.example.other', bundleId] }, bundleId)
+    ).resolves.toMatchObject({ id: 'userId', email: 'foo@bar.com' });
+  });
+
+  it.each([
+    ['without `clientIds`', {}],
+    ['with empty `clientIds`', { clientIds: [] }],
+    ['with `clientIds` saved as `{}` by the console', { clientIds: {} }],
+    ['with `clientIds` that do not list it', { clientIds: ['com.example.other'] }],
+  ])('should reject `aud` that is not listed %s', async (_, extra) => {
+    await expect(getUserInfoWith({ clientId, ...extra }, bundleId)).rejects.toStrictEqual(
+      new ConnectorError(ConnectorErrorCodes.SocialIdTokenInvalid)
+    );
+  });
+
+  it('should reject a token signed by another key even if `aud` is listed', async () => {
+    const other = await jose.generateKeyPair('RS256');
+    const idToken = await new jose.SignJWT({})
+      .setProtectedHeader({ alg: 'RS256', kid: 'test' })
+      .setIssuer(issuer)
+      .setSubject('userId')
+      .setAudience(bundleId)
+      .setExpirationTime('5m')
+      .sign(other.privateKey);
+    const connector = await createConnector({
+      getConfig: vi.fn().mockResolvedValue({ clientId, clientIds: [bundleId] }),
+    });
+    await expect(connector.getUserInfo({ id_token: idToken }, vi.fn())).rejects.toStrictEqual(
+      new ConnectorError(ConnectorErrorCodes.SocialIdTokenInvalid)
+    );
+  });
+
+  it('should keep using `clientId` for the authorization URI', async () => {
+    const connector = await createConnector({
+      getConfig: vi.fn().mockResolvedValue({ clientId, clientIds: [bundleId] }),
+    });
+    const authorizationUri = await connector.getAuthorizationUri(
+      {
+        state: 'some_state',
+        redirectUri: 'http://localhost:3000/callback',
+        connectorId: 'some_connector_id',
+        connectorFactoryId: 'some_connector_factory_id',
+        jti: 'some_jti',
+        headers: {},
+      },
+      vi.fn()
+    );
+    expect(new URL(authorizationUri).searchParams.get('client_id')).toEqual(clientId);
   });
 });

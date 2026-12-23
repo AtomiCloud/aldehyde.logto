@@ -69,12 +69,14 @@ const getUserInfo =
     const config = await getConfig(defaultMetadata.id);
     validateConfig(config, appleConfigGuard);
 
-    const { clientId } = config;
+    const { clientId, clientIds } = config;
 
     try {
       const { payload } = await jwtVerify(idToken, createRemoteJWKSet(new URL(jwksUri)), {
         issuer,
-        audience: clientId,
+        // The token's `aud` is the app that asked Apple: the Services ID on the web, or the
+        // bundle ID in a native app. Accept `clientId` and every extra app ID in `clientIds`.
+        audience: Array.isArray(clientIds) ? [clientId, ...clientIds] : clientId,
       });
 
       if (payload.nonce) {

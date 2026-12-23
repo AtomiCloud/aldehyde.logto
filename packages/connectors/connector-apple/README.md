@@ -8,6 +8,7 @@ The official Logto connector for Apple social sign-in.
   - [Enable Sign in with Apple for your app](#enable-sign-in-with-apple-for-your-app)
   - [Create an identifier](#create-an-identifier)
   - [Enable Sign in with Apple for your identifier](#enable-sign-in-with-apple-for-your-identifier)
+- [Accept ID tokens from more apps](#accept-id-tokens-from-more-apps)
 - [Configure scope](#configure-scope)
   - [Pitfalls of configuring scope](#pitfalls-of-configuring-scope)
 - [Test Apple connector](#test-apple-connector)
@@ -78,6 +79,26 @@ Click "Next" then "Done" to close the modal. Click "Continue" on the top-right c
 > If you want to test locally, you need to edit `/etc/hosts` file to map localhost to a custom domain and set up a local HTTPS environment. [mkcert](https://github.com/FiloSottile/mkcert) can help you for setting up local HTTPS.
 
 Finally, go back to the Apple connector in Logto Console and paste this identifier into the "Services ID" field, e.g., `io.logto.test`. This must be the Services ID you just configured, not your App ID (bundle ID).
+
+## Accept ID tokens from more apps
+
+Every Apple ID token names the app that asked for it in its `aud` (audience) claim. A token from the web flow carries your Services ID. A token from native Sign in with Apple, for example `ASAuthorizationAppleIDProvider` on iOS, carries the app's App ID (bundle ID).
+
+By default, the connector only accepts tokens whose `aud` is the "Services ID" (`clientId`). To also accept tokens from other apps, list their identifiers in "Additional app IDs" (`clientIds`) as a JSON array:
+
+```json
+{
+  "clientId": "com.your-company.your-service",
+  "clientIds": ["com.your-company.your-ios-app", "com.your-company.another-app"]
+}
+```
+
+- A token passes when its `aud` is `clientId` or any entry in `clientIds`. The signature, issuer and nonce checks do not change.
+- The web authorization flow always uses `clientId`.
+- Leave `clientIds` empty (or unset) to accept only `clientId`.
+- All the apps should belong to the same Apple developer team, so one person gets the same Apple user ID (`sub`) in each app.
+
+You can edit the list in Logto Console or with the Management API.
 
 ## Configure scope
 
