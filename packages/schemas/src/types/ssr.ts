@@ -25,7 +25,14 @@ export type LoaderAnimation = (typeof loaderAnimations)[number];
 /** The allowed `size` of a loader, in whole pixels. */
 export const loaderSizeRange = Object.freeze({ min: 12, max: 240 });
 
-export type LoaderSetting = { animation: LoaderAnimation; size: number };
+/**
+ * A picture an app brings itself, drawn through an `<img>`: `src` is a checked https URL (animated
+ * WebP, GIF, SVG or PNG), `still` an optional still for visitors who ask for reduced motion.
+ * It is drawn in place of the `animation`, which stays as the drawing if the picture fails to load.
+ */
+export type LoaderImage = { src: string; still?: string };
+
+export type LoaderSetting = { animation: LoaderAnimation; size: number; image?: LoaderImage };
 
 export type ExperienceLoaders = Readonly<Record<LoaderType, Readonly<LoaderSetting>>>;
 
