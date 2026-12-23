@@ -50,6 +50,16 @@ export const defaultMetadata: ConnectorMetadata = {
       isConfidential: true,
     },
     {
+      key: 'clientIds',
+      type: ConnectorConfigFormItemType.Json,
+      required: false,
+      label: 'Additional client IDs',
+      defaultValue: [],
+      placeholder: '["<ios-client-id>.apps.googleusercontent.com"]',
+      tooltip:
+        'Optional JSON array of more OAuth client IDs, e.g. your iOS or Android clients. Logto also accepts Google ID tokens issued to these clients, e.g. from native sign-in. The Client ID above is always accepted and is the only one used for the web flow.',
+    },
+    {
       key: 'scope',
       type: ConnectorConfigFormItemType.MultilineText,
       label: 'Scope',

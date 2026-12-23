@@ -2,6 +2,17 @@ import { z } from 'zod';
 
 import { GoogleConnector } from '@logto/connector-kit';
 
+export const googleConfigGuard = GoogleConnector.configGuard.extend({
+  /**
+   * More OAuth client IDs (e.g. iOS or Android clients) whose ID tokens are accepted, besides
+   * `clientId`. The Admin Console's JSON editor saves an unset field as `{}`, which means no
+   * extra IDs.
+   */
+  clientIds: z.union([z.array(z.string()), z.object({}).strict()]).optional(),
+});
+
+export type GoogleConfig = z.infer<typeof googleConfigGuard>;
+
 export const accessTokenResponseGuard = z.object({
   access_token: z.string(),
   scope: z.string(),

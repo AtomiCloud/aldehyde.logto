@@ -22,7 +22,6 @@ import {
   validateConfig,
   ConnectorType,
   parseJson,
-  GoogleConnector,
   getAccessTokenByRefreshToken as _getAccessTokenByRefreshToken,
 } from '@logto/connector-kit';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
@@ -41,14 +40,16 @@ import {
   userInfoResponseGuard,
   authResponseGuard,
   googleOneTapDataGuard,
+  googleConfigGuard,
   type AccessTokenResponse,
+  type GoogleConfig,
 } from './types.js';
 
 const getAuthorizationUri =
   (getConfig: GetConnectorConfig): GetAuthorizationUri =>
   async ({ state, redirectUri, scope: customScope }) => {
     const config = await getConfig(defaultMetadata.id);
-    validateConfig(config, GoogleConnector.configGuard);
+    validateConfig(config, googleConfigGuard);
 
     const { clientId, scope, prompts, offlineAccess } = config;
 
@@ -114,7 +115,7 @@ type Json = ReturnType<typeof parseJson>;
  */
 const getUserInfoJsonAndTokenResponse = async (
   data: unknown,
-  config: GoogleConnectorConfig
+  config: GoogleConfig
 ): Promise<{
   rawUserInfo: Json;
   tokenResponse?: AccessTokenResponse;
@@ -128,7 +129,11 @@ const getUserInfoJsonAndTokenResponse = async (
       {
         // https://developers.google.com/identity/gsi/web/guides/verify-google-id-token
         issuer: ['https://accounts.google.com', 'accounts.google.com'],
-        audience: config.clientId,
+        // The token's `aud` is the OAuth client that asked Google: the web client for One Tap, or
+        // a native (e.g. iOS) client. Accept `clientId` and every extra client ID in `clientIds`.
+        audience: Array.isArray(config.clientIds)
+          ? [config.clientId, ...config.clientIds]
+          : config.clientId,
         clockTolerance: 10,
       }
     );
@@ -179,7 +184,7 @@ const getUserInfo =
   (getConfig: GetConnectorConfig): GetUserInfo =>
   async (data) => {
     const config = await getConfig(defaultMetadata.id);
-    validateConfig(config, GoogleConnector.configGuard);
+    validateConfig(config, googleConfigGuard);
 
     try {
       const { rawUserInfo } = await getUserInfoJsonAndTokenResponse(data, config);
@@ -193,7 +198,7 @@ const getTokenResponseAndUserInfo =
   (getConfig: GetConnectorConfig): GetTokenResponseAndUserInfo =>
   async (data) => {
     const config = await getConfig(defaultMetadata.id);
-    validateConfig(config, GoogleConnector.configGuard);
+    validateConfig(config, googleConfigGuard);
 
     try {
       const { rawUserInfo, tokenResponse } = await getUserInfoJsonAndTokenResponse(data, config);
@@ -235,7 +240,7 @@ const getAccessTokenByRefreshToken =
   (getConfig: GetConnectorConfig): GetAccessTokenByRefreshToken =>
   async (refreshToken: string) => {
     const config = await getConfig(defaultMetadata.id);
-    validateConfig(config, GoogleConnector.configGuard);
+    validateConfig(config, googleConfigGuard);
 
     return _getAccessTokenByRefreshToken(
       {
@@ -251,7 +256,7 @@ const createGoogleConnector: CreateConnector<SocialConnector> = async ({ getConf
   return {
     metadata: defaultMetadata,
     type: ConnectorType.Social,
-    configGuard: GoogleConnector.configGuard,
+    configGuard: googleConfigGuard,
     getAuthorizationUri: getAuthorizationUri(getConfig),
     getUserInfo: getUserInfo(getConfig),
     getTokenResponseAndUserInfo: getTokenResponseAndUserInfo(getConfig),

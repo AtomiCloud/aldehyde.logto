@@ -12,6 +12,7 @@ Integrate Google OAuth 2.0 authentication system to enable Sign-in with Google, 
 - [Step 6: General settings](#step-6-general-settings)
 - [Step 7: Enable Google One Tap (Optional)](#step-7-enable-google-one-tap-optional)
 - [Step 8: Test and publish your app](#step-8-test-and-publish-your-app)
+- [Accept ID tokens from more clients](#accept-id-tokens-from-more-clients)
 - [Utilize the Google connector](#utilize-the-google-connector)
 - [Manage user's Google identity](#manage-users-google-identity)
 - [Reference](#reference)
@@ -173,6 +174,26 @@ If your **Audience** type is **External**:
 2. **For production**: Click **Publish App** in the OAuth consent screen section to make it available to anyone with a Google Account.
 
 **Note**: Apps with sensitive or restricted scopes may require Google's verification before they can be published. This process can take several weeks.
+
+## Accept ID tokens from more clients
+
+Every Google ID token names the OAuth client that asked for it in its `aud` (audience) claim. A token from Google One Tap on the web carries your web client ID. A token from native Google Sign-In, for example the Google Sign-In SDK on iOS, carries that platform's client ID.
+
+By default, the connector only accepts ID tokens whose `aud` is the "Client ID" (`clientId`). To also accept tokens from other clients, list their client IDs in "Additional client IDs" (`clientIds`) as a JSON array:
+
+```json
+{
+  "clientId": "<web-client-id>.apps.googleusercontent.com",
+  "clientIds": ["<ios-client-id>.apps.googleusercontent.com"]
+}
+```
+
+- A token passes when its `aud` is `clientId` or any entry in `clientIds`. The signature and issuer checks do not change.
+- The web authorization flow, the code exchange and refresh tokens always use `clientId` and `clientSecret`.
+- Leave `clientIds` empty (or unset) to accept only `clientId`.
+- All the clients should belong to the same Google Cloud project, so one person gets the same Google user ID (`sub`) in each.
+
+You can edit the list in Logto Console or with the Management API.
 
 ## Utilize the Google connector
 
