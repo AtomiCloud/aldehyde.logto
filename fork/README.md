@@ -9,23 +9,107 @@ is upstream, unmodified, so an upstream merge stays cheap.
 
 ## Functional patch 3: per-product loaders and busy buttons
 
-`ATOMI_EXPERIENCE_BRAND` picks the look of the loaders and busy buttons on the sign-in and account
-pages, per deployment. It changes art and colours only.
+Three settings control the loaders and busy buttons on the sign-in and account pages, per
+deployment. They change art, sizes and colours only.
 
-| value | look |
+- `ATOMI_EXPERIENCE_BRAND` picks a product's look (a preset of the two settings below).
+- `ATOMI_EXPERIENCE_LOADERS` (optional, JSON) overrides the preset per loader type and per key.
+
+| brand value | look |
 | --- | --- |
 | unset or empty | upstream Logto: its spinner, ring and button titles |
 | `snatcherseal` | the seal loader and Shimmer busy buttons, described below |
+| `lazytax` | Wisp as the page and section loader, the butterfly in controls, Shimmer in sky colours |
 | anything else | upstream Logto, plus one warning per tenant start |
 
-- Core reads it in [`utils/experience-brand.ts`](../packages/core/src/utils/experience-brand.ts) and
-  sends it to both pages as `brand` in the SSR data; the pages read it through
-  `experience/src/shared/utils/experience-brand.ts`.
-- To add a product: add its name to `experienceBrands` in `packages/schemas/src/types/ssr.ts`, then
-  its drawing to `LoadingLayer/LoadingIcon`.
+### Loader types, animations and sizes
+
+| type | where it is drawn |
+| --- | --- |
+| `page` | the full-page overlay (`LoadingLayer`, `LoadingIconWithContainer`) |
+| `section` | `LoadingStatus size="section"` outside the overlay |
+| `button` | inside controls: busy social, passkey and avatar controls (`RotatingRingIcon`) and inline `LoadingStatus` |
+
+Each type has an `animation` (`upstream`, `seal`, `wisp` or `butterfly`) and a `size`
+(whole pixels, 12 to 240; the drawing's diameter). The presets, from `loaderPresets` in
+`packages/schemas/src/types/ssr.ts`:
+
+| preset | page | section | button |
+| --- | --- | --- | --- |
+| unset (upstream) | upstream 32 | upstream 32 | upstream 32 |
+| `snatcherseal` | seal 48 | seal 48 | seal 24 |
+| `lazytax` | wisp 96 | wisp 64 | butterfly 24 |
+
+The upstream and `snatcherseal` rows are today's pixels exactly. A page loader sits in a round tile
+that follows its size (the upstream tile is `size + 28` px, the seal and butterfly tile
+`size + 32` px); Wisp is a round badge of their own, so it has no extra tile.
+The ring spot of social, passkey and avatar controls keeps its 21x20 shape: at the preset size the
+drawing is 21x20, at other sizes it scales in proportion (the slot is 24px for `seal`, `wisp` and
+`butterfly`, and 32px for `upstream`).
+
+`ATOMI_EXPERIENCE_LOADERS` is a JSON object keyed by type, for example
+`{"page":{"size":120},"button":{"animation":"seal","size":20}}`. It works with no brand set (on
+top of the upstream look). Keys you leave out keep the preset's value, so set `animation` and
+`size` together when you change the animation. Anything invalid (bad JSON, an unknown type, key or
+animation, a size that is not a whole number from 12 to 240) is skipped with **one** warning in the
+log per tenant start; that piece keeps the preset and sign-in carries on.
+Core checks it in [`utils/experience-loaders.ts`](../packages/core/src/utils/experience-loaders.ts);
+only the checked animation names and integers reach the page, as `loaders` in the SSR data (never
+the raw text).
+
+### One Logto, many apps: the look per app
+
+One Logto can serve several apps, so the look can also be chosen per Logto application, still at
+deploy time. `ATOMI_EXPERIENCE_APPS` (optional, JSON) maps an application id to a brand and loaders:
+
+```json
+{"<application id>": {"brand": "lazytax", "loaders": {"page": {"size": 120}}}}
+```
+
+- **Which app:** the sign-in page reads the id the same way it already does, from `appId` in the
+  sign-in flow cookie (`koa-experience-ssr.ts`). An unmapped app, or no app id, gets the deployment
+  default (`ATOMI_EXPERIENCE_BRAND` and `ATOMI_EXPERIENCE_LOADERS`).
+- **The account page** has no app id it can trust, so it always uses the deployment default.
+- **An app with a `brand`** stands alone: that brand's preset plus the app's own `loaders`. An empty
+  `""` brand means the upstream look for that app. **An app with only `loaders`** keeps the
+  deployment's brand and loader overrides, with its own on top.
+- **Bad values never break sign-in.** Bad JSON ignores the whole map; an unknown brand gives that app
+  the upstream look; bad loader pieces keep the preset. Each case logs one warning per tenant start
+  (one for the whole variable) and every other app is unaffected.
+- Core checks and resolves it once at start in
+  [`utils/experience-apps.ts`](../packages/core/src/utils/experience-apps.ts); only checked brand names
+  and loader values reach the page, as `brand` and `loaders`.
+
+### How it is wired
+
+- Core reads the brand in [`utils/experience-brand.ts`](../packages/core/src/utils/experience-brand.ts)
+  and the loaders in `utils/experience-loaders.ts`, and sends `brand` and `loaders` to both pages
+  in the SSR data. The pages read them through `experience/src/shared/utils/experience-brand.ts` and
+  `experience-loaders.ts`. Plain upstream Logto sends neither.
+- To add a product: add its name to `experienceBrands` and a row to `loaderPresets` in
+  `packages/schemas/src/types/ssr.ts`. To add an animation: add its name to `loaderAnimations` and its
+  drawing to `LoadingLayer/LoadingIcon`.
 - Every look keeps the same busy guard: no second submit, `aria-busy`, and a 400ms minimum hold.
 - **Upgrading SnatcherSeal:** set `ATOMI_EXPERIENCE_BRAND=snatcherseal` in the same rollout as the
   first image with this setting, or its pages fall back to the upstream look.
+
+### The `lazytax` look
+
+- Wisp (page and section) and the butterfly (controls) are pre-rendered frames: transparent animated
+  WebP in `packages/experience/src/assets/images`, so they sit on light and dark pages alike. There
+  is no WebGL or script at run time.
+  `wisp-loader.webp` is 160x160, 40 frames, a 3.36 second loop, 108.5 KiB (111,082 bytes), pose A
+  (Wisp watching the butterfly on their hand). `butterfly-loader.webp` is 48x48, 16 frames, 800 ms,
+  10.4 KiB (10,642 bytes).
+- Reduced motion: an `<picture>` with a `prefers-reduced-motion: reduce` source swaps in a still of
+  the same drawing (`wisp-loader-still.webp`, 4.1 KiB; `butterfly-loader-still.webp`, 1.2 KiB). Both
+  files load only when they are needed.
+- Wisp sits in a round glass badge: `#fffcf4` in light mode, `#363647` in dark mode (other brands:
+  the page background). The circle crops the picture.
+- Busy buttons use the same Shimmer as `snatcherseal`, in sky colours: pop `#b3e3ff` sweeps over
+  secondary controls (a softer pop in dark mode) and a light sky sweep over the primary button.
+- Frames were rendered from the Wisp puppet at 768px, reduced with a Lanczos filter, and encoded with
+  `cwebp -q 40 -alpha_q 20` (page) and `-q 55 -alpha_q 30` (butterfly).
 
 ### The `snatcherseal` look
 

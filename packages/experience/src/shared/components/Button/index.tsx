@@ -44,7 +44,8 @@ const Button = ({
 }: Props) => {
   // The busy guard is the same for every brand; only what the button draws differs.
   const shown = useBusyShown(isLoading);
-  const isUpstreamLook = !getExperienceBrand();
+  const brand = getExperienceBrand();
+  const isUpstreamLook = !brand;
   const isRingShown = useDebouncedLoader(isLoading, 300) && isUpstreamLook;
 
   return (
@@ -62,6 +63,7 @@ const Button = ({
         className
       )}
       type={htmlType}
+      data-brand={brand}
       onClick={onClick}
     >
       {isUpstreamLook ? (

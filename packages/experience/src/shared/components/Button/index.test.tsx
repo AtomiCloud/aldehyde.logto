@@ -1,3 +1,4 @@
+import { type ExperienceBrand } from '@logto/schemas';
 import { act, fireEvent, render } from '@testing-library/react';
 import { useLayoutEffect, useRef, useState } from 'react';
 
@@ -7,7 +8,7 @@ import Button from '.';
 
 jest.useFakeTimers();
 
-const setBrand = (brand?: 'snatcherseal') => {
+const setBrand = (brand?: ExperienceBrand) => {
   // eslint-disable-next-line @silverhand/fp/no-mutation -- tests stage the SSR global
   window.logtoSsr = { brand } as unknown as typeof logtoSsr;
 };
@@ -28,6 +29,12 @@ beforeAll(async () => {
 describe('Upstream button without a brand', () => {
   beforeEach(() => {
     setBrand();
+  });
+
+  it('tells its styles no brand', () => {
+    const { getByRole } = render(<Button title="action.sign_in" />);
+
+    expect(Object.hasOwn(getByRole('button').dataset, 'brand')).toBe(false);
   });
 
   it('keeps its title and shows the ring, with the same guard against a second submit', () => {
@@ -51,9 +58,17 @@ describe('Upstream button without a brand', () => {
   });
 });
 
-describe('Shimmer button', () => {
+describe.each(['snatcherseal', 'lazytax'] as const)('Shimmer button for %s', (brand) => {
   beforeEach(() => {
-    setBrand('snatcherseal');
+    setBrand(brand);
+  });
+
+  it('draws the shimmer and the busy words, and tells its brand to the styles', () => {
+    const { container, getByRole } = render(<Button isLoading title="action.sign_in" />);
+
+    expect(container.querySelector('.shine')).not.toBeNull();
+    expect(container.querySelector('.iconVisible')).toBeNull();
+    expect(getByRole('button', { name: 'Loading...' }).dataset.brand).toBe(brand);
   });
 
   it('never enables between a fast response and the minimum busy hold', () => {

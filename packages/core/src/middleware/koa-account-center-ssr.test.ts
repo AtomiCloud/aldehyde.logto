@@ -72,6 +72,16 @@ describe('koaAccountCenterSsr()', () => {
     expect(ctx.body).toContain('"brand":"snatcherseal"');
   });
 
+  it('should carry the resolved loaders to the page', async () => {
+    const ctx = { ...baseCtx, path: '/', body: `const logtoSsr=${accountCenterSsrPlaceholder};` };
+    await koaAccountCenterSsr(tenant.libraries, 'lazytax', {
+      page: { animation: 'wisp', size: 96 },
+      section: { animation: 'wisp', size: 64 },
+      button: { animation: 'butterfly', size: 20 },
+    })(ctx, next);
+    expect(ctx.body).toContain('"button":{"animation":"butterfly","size":20}');
+  });
+
   it('should inject SSR data for Account Center deep links', async () => {
     const ctx = {
       ...baseCtx,
