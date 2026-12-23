@@ -36,6 +36,7 @@ import ConcurrentDeviceLimit from './ConcurrentDeviceLimit';
 import EndpointsAndCredentials, { type ApplicationSecretRow } from './EndpointsAndCredentials';
 import GuideDrawer from './GuideDrawer';
 import LoadingScreen from './LoadingScreen';
+import { useSettingsSave } from './LoadingScreen/use-settings-save';
 import MachineToMachineTabs from './MachineToMachineTabs';
 import RefreshTokenSettings from './RefreshTokenSettings';
 import Settings from './Settings';
@@ -66,6 +67,7 @@ function ApplicationDetailsContent({ data, secrets, oidcConfig, onApplicationUpd
     reset,
     formState: { isSubmitting, isDirty },
   } = formMethods;
+  const settingsSave = useSettingsSave(data, formMethods, onApplicationUpdated);
 
   const [isReadmeOpen, setIsReadmeOpen] = useState(false);
   const [isDeleteFormOpen, setIsDeleteFormOpen] = useState(false);
@@ -86,13 +88,11 @@ function ApplicationDetailsContent({ data, secrets, oidcConfig, onApplicationUpd
         return;
       }
 
-      const json = applicationFormDataParser.toRequestPayload(formData);
+      const updatedData = await settingsSave.save(formData);
 
-      const updatedData = await api
-        .patch(`api/applications/${data.id}`, {
-          json,
-        })
-        .json<ApplicationResponse>();
+      if (!updatedData) {
+        return;
+      }
 
       reset(applicationFormDataParser.fromResponse(updatedData));
       await onApplicationUpdated(updatedData);
@@ -260,7 +260,11 @@ function ApplicationDetailsContent({ data, secrets, oidcConfig, onApplicationUpd
             )}
           </DetailsForm>
           {data.type !== ApplicationType.MachineToMachine && (
-            <LoadingScreen data={data} onApplicationUpdated={onApplicationUpdated} />
+            <LoadingScreen
+              data={data}
+              customDataBaseline={settingsSave.customDataBaseline}
+              onApplicationUpdated={onApplicationUpdated}
+            />
           )}
         </FormProvider>
         {tab === ApplicationDetailsTabs.Settings && (

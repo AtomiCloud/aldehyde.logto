@@ -1,21 +1,17 @@
 /* AtomiCloud fork: English text is inline on purpose (no new phrases in packages/phrases). */
-import {
-  checkLoaderImageUrl,
-  loaderPresets,
-  loaderSizeRange,
-  type LoaderAnimation,
-  type LoaderType,
-} from '@logto/schemas';
+import { type LoaderAnimation, type LoaderType } from '@logto/schemas';
 import classNames from 'classnames';
 import { useState } from 'react';
 
+import butterflyStill from './assets/butterfly-loader-still.webp';
 import butterfly from './assets/butterfly-loader.webp';
 import LoadingSvg from './assets/loading-icon.svg?react';
 import seal48 from './assets/seal-loader-48.webp';
 import seal96 from './assets/seal-loader-96.webp';
+import wispStill from './assets/wisp-loader-still.webp';
 import wisp from './assets/wisp-loader.webp';
 import styles from './index.module.scss';
-import { type LoaderForm, type LoadingScreenForm } from './utils';
+import { type LoadingScreenForm, resolvePreview } from './utils';
 
 type Props = {
   readonly type: LoaderType;
@@ -23,6 +19,28 @@ type Props = {
 };
 
 type DrawingProps = { readonly animation: LoaderAnimation; readonly size: number };
+
+const reducedMotion = '(prefers-reduced-motion: reduce)';
+
+// Wisp and the butterfly are animated pictures: a visitor who asks for reduced motion gets a still one.
+function Frames({
+  moving,
+  still,
+  size,
+  className,
+}: {
+  readonly moving: string;
+  readonly still: string;
+  readonly size: number;
+  readonly className?: string;
+}) {
+  return (
+    <picture>
+      <source media={reducedMotion} srcSet={still} />
+      <img className={className} src={moving} width={size} height={size} alt="" />
+    </picture>
+  );
+}
 
 function Drawing({ animation, size }: DrawingProps) {
   switch (animation) {
@@ -40,10 +58,10 @@ function Drawing({ animation, size }: DrawingProps) {
       );
     }
     case 'wisp': {
-      return <img className={styles.wisp} src={wisp} width={size} height={size} alt="" />;
+      return <Frames moving={wisp} still={wispStill} size={size} className={styles.wisp} />;
     }
     case 'butterfly': {
-      return <img src={butterfly} width={size} height={size} alt="" />;
+      return <Frames moving={butterfly} still={butterflyStill} size={size} />;
     }
     default: {
       return <LoadingSvg width={size} height={size} className={styles.spinner} />;
@@ -51,50 +69,75 @@ function Drawing({ animation, size }: DrawingProps) {
   }
 }
 
-const resolve = (type: LoaderType, form: LoadingScreenForm) => {
-  const preset = loaderPresets[form.brand === 'default' ? 'upstream' : form.brand][type];
-  const loader: LoaderForm = form.loaders[type];
-  const sizeNumber = /^\d+$/.test(loader.size.trim()) ? Number(loader.size) : Number.NaN;
-  const size =
-    sizeNumber >= loaderSizeRange.min && sizeNumber <= loaderSizeRange.max
-      ? sizeNumber
-      : preset.size;
-  const animation =
-    (loader.animation === 'image' ? loader.fallback : loader.animation) || preset.animation;
-  const src = loader.animation === 'image' ? checkLoaderImageUrl(loader.src).url : undefined;
+const drawnWhenUnknown = 32;
 
-  return { size, animation, src };
-};
+type Status = 'pending' | 'loaded' | 'failed';
 
-function Preview(props: Props) {
-  const { size, animation, src } = resolve(props.type, props.form);
-  const [failedSrc, setFailedSrc] = useState<string>();
-  const isFailed = src !== undefined && failedSrc === src;
+/**
+ * What visitors will get for one loader type. Where the look is not set here and no brand is chosen,
+ * the deployment decides (its default, or an entry it has for this app) and this page cannot know it:
+ * the preview then says "set by the deployment" instead of showing upstream's look.
+ */
+function Preview({ type, form }: Props) {
+  const { animation, size, src, still } = resolvePreview(type, form);
+  const [result, setResult] = useState<{ src: string; status: Status }>();
+  const status: Status = src !== undefined && result?.src === src ? result.status : 'pending';
+  const drawnSize = size ?? drawnWhenUnknown;
+  // Nothing to draw: no animation known, and no picture (or one that cannot load)
+  const isUnknown = animation === undefined && (src === undefined || status === 'failed');
+
+  const drawing = (
+    <>
+      {src !== undefined && status !== 'failed' && (
+        <picture>
+          {still && <source media={reducedMotion} srcSet={still} />}
+          <img
+            className={classNames(status !== 'loaded' && styles.waiting)}
+            src={src}
+            width={drawnSize}
+            height={drawnSize}
+            alt=""
+            referrerPolicy="no-referrer"
+            onLoad={() => {
+              setResult({ src, status: 'loaded' });
+            }}
+            onError={() => {
+              setResult({ src, status: 'failed' });
+            }}
+          />
+        </picture>
+      )}
+      {(src === undefined || status !== 'loaded') && animation !== undefined && (
+        <div className={src === undefined ? undefined : styles.underneath}>
+          <Drawing animation={animation} size={drawnSize} />
+        </div>
+      )}
+    </>
+  );
 
   return (
     <div className={styles.preview}>
       <div className={styles.swatches}>
         {(['light', 'dark'] as const).map((theme) => (
           <div key={theme} className={classNames(styles.swatch, styles[theme])}>
-            {src !== undefined && !isFailed ? (
-              <img
-                src={src}
-                width={size}
-                height={size}
-                alt=""
-                onError={() => {
-                  setFailedSrc(src);
-                }}
-              />
-            ) : (
-              <Drawing animation={animation} size={size} />
-            )}
+            {isUnknown ? <div className={styles.unknown}>Set by the deployment</div> : drawing}
           </div>
         ))}
       </div>
-      {isFailed && <div className={styles.note}>Could not load, visitors see the animation.</div>}
+      {status === 'failed' && (
+        <div className={styles.note}>
+          Could not load,{' '}
+          {animation === undefined
+            ? 'visitors see the animation the deployment sets.'
+            : 'visitors see the animation.'}
+        </div>
+      )}
       <div className={styles.note}>
-        {size}px{src === undefined ? '' : ', own picture'}
+        {size === undefined
+          ? `Size set by the deployment${isUnknown ? '' : `, drawn at ${drawnWhenUnknown}px here`}`
+          : `${size}px`}
+        {src === undefined ? '' : ', own picture'}
+        {animation === undefined && src !== undefined ? ', animation set by the deployment' : ''}
       </div>
     </div>
   );

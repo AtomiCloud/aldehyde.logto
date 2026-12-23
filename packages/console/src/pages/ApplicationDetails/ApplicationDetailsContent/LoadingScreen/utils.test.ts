@@ -4,6 +4,12 @@ import {
   emptyForm,
   formFromCustomData,
   customDataTextWithLoadingScreen,
+  customDataWithLoadingScreen,
+  findCustomDataChangedElsewhere,
+  isSameCustomData,
+  normalizeBrand,
+  resolvePreview,
+  withoutUneditedCustomData,
   hasErrors,
   payloadFromForm,
   requestBody,
@@ -161,5 +167,138 @@ describe('customDataTextWithLoadingScreen', () => {
 
   it.each(['not json', '[1]', '"x"', '5', 'null'])('ignores garbage %s', (text) => {
     expect(customDataTextWithLoadingScreen(text, value)).toBeUndefined();
+  });
+});
+
+describe('brand names, read as core reads them', () => {
+  it.each([
+    ['lazytax', 'lazytax'],
+    ['  LazyTax ', 'lazytax'],
+    ['SNATCHERSEAL', 'snatcherseal'],
+    ['', 'upstream'],
+    ['   ', 'upstream'],
+    ['nope', 'default'],
+    [5, 'default'],
+    [undefined, 'default'],
+  ])('reads %j as %j', (raw, expected) => {
+    expect(normalizeBrand(raw)).toBe(expected);
+    expect(formFromCustomData({ loadingScreen: { brand: raw } }).brand).toBe(expected);
+  });
+
+  it('keeps a brand an API client wrote with spaces or capitals, on the next unrelated edit', () => {
+    const form = formFromCustomData({ loadingScreen: { brand: ' LazyTax ', page: { size: 70 } } });
+
+    expect(payloadFromForm(form)).toEqual({ brand: 'lazytax', page: { size: 70 } });
+  });
+});
+
+describe('the preview shows what visitors really get', () => {
+  it('uses the preset of the chosen brand, plus the app\u2019s own pieces', () => {
+    const form = build('snatcherseal', { page: { size: '70' }, button: { animation: 'wisp' } });
+
+    expect(resolvePreview('page', form)).toEqual({ animation: 'seal', size: 70 });
+    expect(resolvePreview('button', form)).toEqual({ animation: 'wisp', size: 24 });
+  });
+
+  it('knows upstream\u2019s look when upstream is chosen', () => {
+    expect(resolvePreview('page', build('upstream', {}))).toEqual({
+      animation: 'upstream',
+      size: 32,
+    });
+  });
+
+  it('does NOT show upstream\u2019s look when the deployment decides', () => {
+    expect(resolvePreview('page', emptyForm())).toEqual({});
+    expect(resolvePreview('page', build('default', { page: { size: '80' } }))).toEqual({
+      size: 80,
+    });
+    expect(resolvePreview('page', build('default', { page: { animation: 'wisp' } }))).toEqual({
+      animation: 'wisp',
+    });
+  });
+
+  it('carries the picture and its still, and the animation underneath', () => {
+    const form = build('lazytax', {
+      page: {
+        animation: 'image',
+        fallback: 'seal',
+        size: '96',
+        src,
+        still: 'https://cdn.example.com/s.png',
+      },
+    });
+
+    expect(resolvePreview('page', form)).toEqual({
+      animation: 'seal',
+      size: 96,
+      src,
+      still: 'https://cdn.example.com/s.png',
+    });
+  });
+
+  it('ignores a picture address core would reject', () => {
+    const form = build('lazytax', {
+      page: { animation: 'image', src: 'http://insecure.example.com/a.png' },
+    });
+
+    expect(resolvePreview('page', form).src).toBeUndefined();
+  });
+});
+
+describe('the settings form\u2019s custom data guard', () => {
+  const loaded = { 'cloud.atomi/last-applied': { hash: 'a' }, loadingScreen: { brand: 'lazytax' } };
+
+  it('compares custom data whatever the key order', () => {
+    expect(isSameCustomData({ a: 1, b: { c: 2, d: 3 } }, { b: { d: 3, c: 2 }, a: 1 })).toBe(true);
+    expect(isSameCustomData({ a: 1 }, { a: 2 })).toBe(false);
+    expect(isSameCustomData({ a: 1 }, { a: 1, b: 1 })).toBe(false);
+  });
+
+  it('does not send custom data unless the person edited that box', () => {
+    const payload = { name: 'App', customData: loaded };
+
+    expect(withoutUneditedCustomData(payload, false)).toEqual({ name: 'App' });
+    expect(withoutUneditedCustomData(payload, true)).toEqual(payload);
+  });
+
+  it('moves the baseline by the loadingScreen key only', () => {
+    const baseline = customDataWithLoadingScreen(loaded, { brand: 'snatcherseal' });
+
+    expect(baseline).toEqual({
+      'cloud.atomi/last-applied': { hash: 'a' },
+      loadingScreen: { brand: 'snatcherseal' },
+    });
+    expect(customDataWithLoadingScreen(loaded)).toEqual({
+      'cloud.atomi/last-applied': { hash: 'a' },
+    });
+  });
+
+  describe.each([
+    [
+      'another session changed a key (the operator ledger)',
+      { ...loaded, 'cloud.atomi/last-applied': { hash: 'b' } },
+    ],
+    [
+      'another session saved a newer loading screen',
+      { ...loaded, loadingScreen: { brand: 'snatcherseal' } },
+    ],
+  ])('when %s', (_name, stored) => {
+    it('finds the change, so nothing is overwritten', async () => {
+      const found = await findCustomDataChangedElsewhere(
+        async () => ({ customData: stored }),
+        loaded
+      );
+
+      expect(found?.customData).toEqual(stored);
+    });
+  });
+
+  it('finds nothing when the stored custom data is what the page knew', async () => {
+    const found = await findCustomDataChangedElsewhere(
+      async () => ({ customData: { ...loaded } }),
+      loaded
+    );
+
+    expect(found).toBeUndefined();
   });
 });

@@ -4,7 +4,7 @@
  * settings form. All text is inline English on purpose: no new phrases in packages/phrases.
  */
 import { type ApplicationResponse, type LoaderType, loaderSizeRange } from '@logto/schemas';
-import { useMemo, useState } from 'react';
+import { type MutableRefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { useFormContext } from 'react-hook-form';
 import { toast } from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
@@ -27,6 +27,7 @@ import {
   type LoaderForm,
   type LoadingScreenForm,
   customDataTextWithLoadingScreen,
+  customDataWithLoadingScreen,
   formFromCustomData,
   hasErrors,
   isSameForm,
@@ -36,13 +37,18 @@ import {
 
 type Props = {
   readonly data: ApplicationResponse;
+  /**
+   * The custom data as this page last knew it. The settings form compares the stored custom data with
+   * it before it replaces it, so this section moves it only by the `loadingScreen` key it saves.
+   */
+  readonly customDataBaseline: MutableRefObject<Record<string, unknown>>;
   readonly onApplicationUpdated: () => void | Promise<void>;
 };
 
 const raw = (text: string) => <DangerousRaw>{text}</DangerousRaw>;
 
 const brandOptions = [
-  { value: 'default', title: 'Deployment default' },
+  { value: 'default', title: 'Set by the deployment' },
   { value: 'upstream', title: 'Upstream Logto' },
   { value: 'snatcherseal', title: 'SnatcherSeal' },
   { value: 'lazytax', title: 'LazyTax' },
@@ -74,14 +80,25 @@ const loaderLabels: Record<LoaderType, string> = {
 
 const loaderTypeList: LoaderType[] = ['page', 'section', 'button'];
 
-function LoadingScreen({ data, onApplicationUpdated }: Props) {
+function LoadingScreen({ data, customDataBaseline, onApplicationUpdated }: Props) {
   const { t } = useTranslation(undefined, { keyPrefix: 'admin_console' });
   const api = useApi();
   const { getFieldState, getValues, setValue, resetField } = useFormContext<ApplicationForm>();
   const saved = useMemo(() => formFromCustomData(data.customData), [data.customData]);
   const [form, setForm] = useState<LoadingScreenForm>(saved);
+  const previousSaved = useRef(saved);
   const [isSaving, setIsSaving] = useState(false);
   const [isResetOpen, setIsResetOpen] = useState(false);
+
+  // When the stored setting changes (a refresh, or another session), an editor with no edits of its
+  // own follows it; one with edits keeps them, and its Save then compares against the new setting.
+  useEffect(() => {
+    const before = previousSaved.current;
+
+    // eslint-disable-next-line @silverhand/fp/no-mutation
+    previousSaved.current = saved;
+    setForm((current) => (isSameForm(current, before) ? saved : current));
+  }, [saved]);
 
   const errors = validateForm(form);
   const isDirty = !isSameForm(form, saved);
@@ -93,29 +110,45 @@ function LoadingScreen({ data, onApplicationUpdated }: Props) {
     }));
   };
 
-  // The settings form saves custom data in replace mode: keep its JSON text in step with this save.
-  const syncSettingsForm = (value: Record<string, unknown> | undefined) => {
-    const text = customDataTextWithLoadingScreen(getValues('customData'), value);
+  // The settings form saves custom data in replace mode. If its box has no edits, show it what was
+  // stored (the whole custom data, as this save returned it). If the person is editing the box, change
+  // only the `loadingScreen` key in their text and in the baseline, and leave the rest as it is.
+  const syncSettingsForm = (
+    stored: Record<string, unknown>,
+    value: Record<string, unknown> | undefined
+  ) => {
+    const { isDirty: isCustomDataEdited } = getFieldState('customData');
 
-    if (text === undefined) {
+    if (!isCustomDataEdited) {
+      const text = JSON.stringify(stored, null, 2);
+
+      setValue('customData', text);
+      resetField('customData', { defaultValue: text });
+      // eslint-disable-next-line @silverhand/fp/no-mutation
+      customDataBaseline.current = stored;
+
       return;
     }
 
-    const { isDirty: wasDirty } = getFieldState('customData');
+    const text = customDataTextWithLoadingScreen(getValues('customData'), value);
 
-    setValue('customData', text, { shouldDirty: wasDirty });
-
-    if (!wasDirty) {
-      resetField('customData', { defaultValue: text });
+    if (text !== undefined) {
+      setValue('customData', text, { shouldDirty: true });
     }
+
+    // eslint-disable-next-line @silverhand/fp/no-mutation
+    customDataBaseline.current = customDataWithLoadingScreen(customDataBaseline.current, value);
   };
 
   const send = async (body: ReturnType<typeof requestBody>, next: LoadingScreenForm) => {
     setIsSaving(true);
     try {
-      await api.patch(`api/applications/${data.id}/custom-data`, { json: body });
+      const stored = await api
+        .patch(`api/applications/${data.id}/custom-data`, { json: body })
+        .json<Record<string, unknown>>();
+
       setForm(next);
-      syncSettingsForm(body.loadingScreen ?? undefined);
+      syncSettingsForm(stored, body.loadingScreen ?? undefined);
       await onApplicationUpdated();
       toast.success(t('general.saved'));
     } finally {
@@ -260,7 +293,9 @@ function LoadingScreen({ data, onApplicationUpdated }: Props) {
         }}
         onConfirm={onReset}
       >
-        {raw('This app goes back to the deployment default loading screen.')}
+        {raw(
+          'This removes the loading screen set for this app. It then follows the deployment: its default, or the look the deployment has for this app.'
+        )}
       </ConfirmModal>
     </FormCard>
   );

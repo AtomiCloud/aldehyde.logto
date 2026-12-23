@@ -6,13 +6,16 @@ import {
   checkLoaderImageUrl,
   experienceBrands,
   loaderAnimations,
+  loaderPresets,
   loaderSizeRange,
   loaderTypes,
   loadingScreenKey,
+  type ApplicationResponse,
   type ExperienceBrand,
   type LoaderAnimation,
   type LoaderType,
 } from '@logto/schemas';
+import { type DeepPartial } from '@silverhand/essentials';
 
 /** `''` = look default (key absent), `image` = the app's own picture. */
 export type AnimationChoice = '' | LoaderAnimation | 'image';
@@ -64,6 +67,16 @@ const isAnimation = (value: unknown): value is LoaderAnimation =>
 const isBrand = (value: unknown): value is ExperienceBrand =>
   typeof value === 'string' && brands.has(value);
 
+/**
+ * The brand a stored value means, read exactly as core reads it: trimmed and case-insensitive, an
+ * empty one is upstream Logto's look, an unknown one is ignored (the deployment decides).
+ */
+export const normalizeBrand = (raw: unknown): LoadingScreenForm['brand'] => {
+  const name = typeof raw === 'string' ? raw.trim().toLowerCase() : raw;
+
+  return name === '' ? 'upstream' : isBrand(name) ? name : 'default';
+};
+
 const readLoader = (raw: unknown): LoaderForm => {
   if (!isRecord(raw)) {
     return emptyLoaderForm();
@@ -90,7 +103,7 @@ export const formFromCustomData = (customData: unknown): LoadingScreenForm => {
   }
 
   return {
-    brand: raw.brand === '' ? 'upstream' : isBrand(raw.brand) ? raw.brand : 'default',
+    brand: normalizeBrand(raw.brand),
     loaders: {
       page: readLoader(raw.page),
       section: readLoader(raw.section),
@@ -213,4 +226,94 @@ export const customDataTextWithLoadingScreen = (
   } catch {
     return undefined;
   }
+};
+
+type PreviewLook = {
+  /** `undefined`: the deployment decides (no brand is chosen and no animation is set here). */
+  animation?: LoaderAnimation;
+  /** `undefined`: the deployment decides. */
+  size?: number;
+  src?: string;
+  still?: string;
+};
+
+/**
+ * What visitors really get for one loader type, as far as this page can know it. An app with a
+ * brand stands alone: that brand's preset plus the app's own pieces. An app without a brand keeps
+ * the look the deployment gives it (the deployment default, or an entry for this app in
+ * ATOMI_EXPERIENCE_APPS), which only the deployment knows: a piece that is not set here stays
+ * `undefined`, and the preview says so instead of showing upstream's look.
+ */
+export const resolvePreview = (type: LoaderType, form: LoadingScreenForm): PreviewLook => {
+  const preset = form.brand === 'default' ? undefined : loaderPresets[form.brand][type];
+  const loader = form.loaders[type];
+  const own = loader.animation === 'image' ? loader.fallback : loader.animation;
+  const animation = own === '' ? preset?.animation : own;
+  const size = parseSize(loader.size) ?? preset?.size;
+  const src = loader.animation === 'image' ? checkLoaderImageUrl(loader.src).url : undefined;
+  const still = src && loader.still.trim() ? checkLoaderImageUrl(loader.still).url : undefined;
+
+  return {
+    ...(animation && { animation }),
+    ...(size !== undefined && { size }),
+    ...(src && { src }),
+    ...(still && { still }),
+  };
+};
+
+const sortedJson = (value: unknown): string =>
+  JSON.stringify(value, (_key, inner: unknown) =>
+    isRecord(inner)
+      ? Object.fromEntries(
+          Object.entries(inner)
+            .slice()
+            .sort(([left], [right]) => left.localeCompare(right))
+        )
+      : inner
+  );
+
+/** Whether two custom data objects hold the same thing, whatever the key order. */
+export const isSameCustomData = (left: unknown, right: unknown): boolean =>
+  sortedJson(left) === sortedJson(right);
+
+/** The custom data as this page last knew it, with only its `loadingScreen` key set (or removed). */
+export const customDataWithLoadingScreen = (
+  customData: Record<string, unknown>,
+  value?: Record<string, unknown> | undefined
+): Record<string, unknown> => {
+  const others = Object.fromEntries(
+    Object.entries(customData).filter(([key]) => key !== loadingScreenKey)
+  );
+
+  return value ? { ...others, [loadingScreenKey]: value } : others;
+};
+
+/**
+ * The settings form saves custom data by REPLACING it, so it may only send it when the person edited
+ * that box (anything else could carry a stale copy of another session's keys). Drops `customData`
+ * from the payload otherwise.
+ */
+export const withoutUneditedCustomData = (
+  payload: DeepPartial<ApplicationResponse>,
+  isCustomDataEdited: boolean
+): DeepPartial<ApplicationResponse> => {
+  const { customData, ...rest } = payload;
+
+  return isCustomDataEdited ? payload : rest;
+};
+
+export const customDataChangedMessage =
+  'The custom data of this application was changed somewhere else since you opened this page. Nothing was saved. Reload the page to see the latest custom data, then make your edit again.';
+
+/**
+ * For the settings form's Save: the stored application if its custom data differs from what this
+ * page last knew (another session changed it), else `undefined`.
+ */
+export const findCustomDataChangedElsewhere = async <App extends { customData: unknown }>(
+  readApplication: () => Promise<App>,
+  baseline: Record<string, unknown>
+): Promise<App | undefined> => {
+  const stored = await readApplication();
+
+  return isSameCustomData(stored.customData, baseline) ? undefined : stored;
 };

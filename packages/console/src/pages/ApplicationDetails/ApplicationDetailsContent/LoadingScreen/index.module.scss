@@ -55,6 +55,7 @@
 }
 
 .swatch {
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 96px;
@@ -84,8 +85,27 @@
   }
 }
 
-.spinner {
-  animation: loading-screen-rotate 1s steps(12, end) infinite;
+// The spinner turns unless the visitor of this page asks for reduced motion.
+@media (prefers-reduced-motion: no-preference) {
+  .spinner {
+    animation: loading-screen-rotate 1s steps(12, end) infinite;
+  }
+}
+
+// The picture waits invisible while the animation underneath fills its box.
+.waiting {
+  position: absolute;
+  opacity: 0%;
+}
+
+.underneath {
+  display: flex;
+}
+
+.unknown {
+  font: var(--font-body-3);
+  text-align: center;
+  color: var(--color-text-secondary);
 }
 
 .wisp {
