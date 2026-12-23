@@ -3,18 +3,17 @@ import { InteractionEvent, InteractionHookEvent } from '@logto/schemas';
 import { ConsoleLog } from '@logto/shared';
 import { createMockUtils } from '@logto/shared/esm';
 
+import { CoreJobQueue } from '#src/job-queue/index.js';
+
 import { generateHookTestPayload, parseResponse } from './utils.js';
 
 const { jest } = import.meta;
 const { mockEsm, mockEsmWithActual } = createMockUtils(jest);
 
 // Distinct ids, unlike `mockIdGenerators()`: the point here is to tell deliveries apart.
+const generateStandardId = jest.fn();
 await mockEsmWithActual('@logto/shared', () => ({
-  generateStandardId: jest
-    .fn()
-    .mockReturnValueOnce('delivery-1')
-    .mockReturnValueOnce('delivery-2')
-    .mockReturnValue('delivery-unexpected'),
+  generateStandardId,
 }));
 
 mockEsm('#src/utils/sign.js', () => ({
@@ -44,6 +43,7 @@ const createHook = (id: string): Hook => ({
 });
 
 const insertLog = jest.fn();
+const enqueueJob = jest.fn();
 const findAllHooks = jest.fn().mockResolvedValue([createHook('first'), createHook('second')]);
 
 const { createHookLibrary } = await import('./index.js');
@@ -53,7 +53,9 @@ const { triggerInteractionHooks } = createHookLibrary(
     applications: { findApplicationById: jest.fn().mockResolvedValue({ id: 'app_id' }) },
     logs: { insertLog, getHookExecutionStatsByHookId: jest.fn() },
     hooks: { findAllHooks, findHookById: jest.fn() },
-  })
+    jobs: { enqueueJob },
+  }),
+  { jobQueue: new CoreJobQueue() }
 );
 
 const { InteractionHookContextManager } = await import('./context-manager.js');
@@ -61,11 +63,19 @@ const { InteractionHookContextManager } = await import('./context-manager.js');
 type SentPayload = { hookId: string; deliveryId: string };
 
 describe('webhook delivery id', () => {
+  beforeEach(() => {
+    generateStandardId
+      .mockReset()
+      .mockReturnValueOnce('delivery-1')
+      .mockReturnValueOnce('delivery-2')
+      .mockReturnValue('delivery-unexpected');
+  });
+
   afterEach(() => {
     jest.clearAllMocks();
   });
 
-  it('should give each hook its own delivery id and record it as the audit log id', async () => {
+  it('should give each queued hook its own delivery id as job id, dedupeKey, and serialized payload', async () => {
     const interactionHookContext = new InteractionHookContextManager({
       interactionEvent: InteractionEvent.SignIn,
       applicationId: 'app_id',
@@ -78,18 +88,23 @@ describe('webhook delivery id', () => {
       interactionHookContext.getReleaseOnSuccessDispatchContext()
     );
 
-    expect(sendWebhookRequest).toHaveBeenCalledTimes(2);
-    const sent = sendWebhookRequest.mock.calls.map(
-      ([{ payload }]: [{ payload: SentPayload }]) => payload
+    expect(sendWebhookRequest).not.toHaveBeenCalled();
+    expect(insertLog).not.toHaveBeenCalled();
+    expect(enqueueJob).toHaveBeenCalledTimes(2);
+
+    const enqueued = enqueueJob.mock.calls.map(
+      ([row]: [{ id: string; groupKey: string; dedupeKey: string; payload: string }]) => ({
+        id: row.id,
+        groupKey: row.groupKey,
+        dedupeKey: row.dedupeKey,
+        parsed: JSON.parse(row.payload) as SentPayload,
+      })
     );
 
-    // The same event, two hooks, two delivery ids
-    expect(sent.map(({ hookId }) => hookId)).toEqual(['first', 'second']);
-    expect(sent.map(({ deliveryId }) => deliveryId)).toEqual(['delivery-1', 'delivery-2']);
-
-    // Each delivery's audit log entry is keyed on the delivery id it sent
-    expect(insertLog).toHaveBeenCalledTimes(2);
-    const logged = insertLog.mock.calls.map(([entry]: [{ id: string }]) => entry.id);
-    expect(logged.slice().sort()).toEqual(['delivery-1', 'delivery-2']);
+    expect(enqueued.map(({ groupKey }) => groupKey)).toEqual(['first', 'second']);
+    expect(enqueued.map(({ id }) => id)).toEqual(['delivery-1', 'delivery-2']);
+    expect(enqueued.map(({ dedupeKey }) => dedupeKey)).toEqual(['delivery-1', 'delivery-2']);
+    expect(enqueued.map(({ parsed }) => parsed.hookId)).toEqual(['first', 'second']);
+    expect(enqueued.map(({ parsed }) => parsed.deliveryId)).toEqual(['delivery-1', 'delivery-2']);
   });
 });

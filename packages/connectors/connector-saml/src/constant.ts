@@ -82,6 +82,7 @@ export const formItems: ConnectorConfigFormItem[] = [
     label: 'Signature Private Key',
     key: 'privateKey',
     required: true,
+    isConfidential: true,
     showConditions: [{ targetKey: 'signAuthnRequest', expectValue: true }],
     placeholder:
       '-----BEGIN RSA PRIVATE KEY-----\n[private-key-content]\n-----END RSA PRIVATE KEY-----',
@@ -91,6 +92,7 @@ export const formItems: ConnectorConfigFormItem[] = [
     type: ConnectorConfigFormItemType.Text,
     label: 'Signature Private Key Password',
     key: 'privateKeyPass',
+    isConfidential: true,
     showConditions: [{ targetKey: 'signAuthnRequest', expectValue: true }],
   },
   {
@@ -106,6 +108,7 @@ export const formItems: ConnectorConfigFormItem[] = [
     label: 'Decryption Private Key',
     key: 'encPrivateKey',
     required: true,
+    isConfidential: true,
     showConditions: [{ targetKey: 'encryptAssertion', expectValue: true }],
     placeholder:
       '-----BEGIN RSA PRIVATE KEY-----\n[private-key-content]\n-----END RSA PRIVATE KEY-----',
@@ -114,6 +117,7 @@ export const formItems: ConnectorConfigFormItem[] = [
     type: ConnectorConfigFormItemType.Text,
     label: 'Decryption Private Key Password',
     key: 'encPrivateKeyPass',
+    isConfidential: true,
     showConditions: [{ targetKey: 'encryptAssertion', expectValue: true }],
     description: 'The private key is used to decrypt the encrypted SAML assertion.',
   },
@@ -162,6 +166,17 @@ export const formItems: ConnectorConfigFormItem[] = [
       avatar: 'avatar',
     },
     required: false,
+  },
+  {
+    key: 'disableEmailSync',
+    type: ConnectorConfigFormItemType.Switch,
+    required: false,
+    label: 'Disable Email Sync',
+    description:
+      'Stop syncing the attribute that `Profile Mapping` maps to `email` to the user profile. Turn this on if you do not want the identity provider to supply the email address.',
+    tooltip:
+      'SAML carries no standard verification state for an email attribute, so the mapped value is taken at face value. Turning this on drops the address from the synced profile.',
+    defaultValue: false,
   },
 ];
 

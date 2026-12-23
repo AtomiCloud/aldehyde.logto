@@ -1,5 +1,4 @@
-# Pinned upstream Logto ref this fork is rebased onto.
-# Updated by fork/rebase.sh on each monthly rebase. Do not hand-edit the SHA.
+# Upstream Logto release this fork contains. Updated by fork/upgrade.sh.
 UPSTREAM_REMOTE=https://github.com/logto-io/logto.git
-UPSTREAM_REF=refs/tags/v1.46.0
-UPSTREAM_COMMIT=d179bf9d2d51104236a342b90c2841df66e4ba5b
+UPSTREAM_REF=refs/tags/v1.47.0
+UPSTREAM_COMMIT=19e6c8f689d560e129e86943cea870b6e74c2a24
