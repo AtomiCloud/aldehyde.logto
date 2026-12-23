@@ -1,6 +1,7 @@
 import classNames from 'classnames';
 
 import DynamicT from '@/shared/components/DynamicT';
+import { getExperienceBrand } from '@/shared/utils/experience-brand';
 
 import LoadingIcon from './LoadingIcon';
 import LoadingMask from './LoadingMask';
@@ -25,7 +26,10 @@ export const LoadingStatus = ({
 );
 
 export const LoadingIconWithContainer = () => (
-  <LoadingStatus className={styles.container} size="section" />
+  <LoadingStatus
+    className={getExperienceBrand() ? styles.brandContainer : styles.container}
+    size="section"
+  />
 );
 
 const LoadingLayer = () => (

@@ -96,6 +96,13 @@ describe('koaExperienceSsr()', () => {
     });
   });
 
+  it('should carry the configured product brand to the page', async () => {
+    const ctx = ctxWithCookie('{}');
+    await koaExperienceSsr(tenant.libraries, tenant.queries, 'snatcherseal')(ctx, next);
+
+    expect(readSsrData(ctx.body)).toMatchObject({ brand: 'snatcherseal' });
+  });
+
   describe('theme override from the flow cookie', () => {
     it('should surface the theme so every page of the flow renders with it', async () => {
       const ctx = ctxWithCookie(JSON.stringify({ appId: 'app_123', theme: Theme.Dark }));

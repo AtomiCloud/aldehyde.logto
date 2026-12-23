@@ -66,6 +66,12 @@ describe('koaAccountCenterSsr()', () => {
     );
   });
 
+  it('should carry the configured product brand to the page', async () => {
+    const ctx = { ...baseCtx, path: '/', body: `const logtoSsr=${accountCenterSsrPlaceholder};` };
+    await koaAccountCenterSsr(tenant.libraries, 'snatcherseal')(ctx, next);
+    expect(ctx.body).toContain('"brand":"snatcherseal"');
+  });
+
   it('should inject SSR data for Account Center deep links', async () => {
     const ctx = {
       ...baseCtx,

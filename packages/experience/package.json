@@ -1,6 +1,6 @@
 {
   "name": "@logto/experience",
-  "version": "1.24.0",
+  "version": "1.25.0",
   "license": "MPL-2.0",
   "type": "module",
   "private": true,
@@ -21,6 +21,7 @@
   },
   "devDependencies": {
     "@cap.js/wasm": "0.0.7",
+    "@friendlycaptcha/sdk": "1.1.5",
     "@jest/types": "^29.5.0",
     "@logto/connector-kit": "workspace:^",
     "@logto/core-kit": "workspace:^",
@@ -87,6 +88,7 @@
     "react-string-replace": "^1.0.0",
     "react-timer-hook": "^3.0.5",
     "react-top-loading-bar": "^2.3.1",
+    "sass": "^1.77.8",
     "stylelint": "^15.0.0",
     "superstruct": "^2.0.0",
     "tiny-cookie": "^2.4.1",

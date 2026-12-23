@@ -3,6 +3,7 @@ import { trySafe } from '@silverhand/essentials';
 import type { MiddlewareType } from 'koa';
 
 import type Libraries from '#src/tenants/Libraries.js';
+import { readExperienceBrand } from '#src/utils/experience-brand.js';
 
 import { type WithI18nContext } from './koa-i18next.js';
 
@@ -21,7 +22,8 @@ const accountCenterSsrPlaceholder = '"__LOGTO_ACCOUNT_CENTER_SSR__"';
  * - The SSR placeholder string should be present in the response body.
  */
 export default function koaAccountCenterSsr<StateT, ContextT extends WithI18nContext>(
-  libraries: Libraries
+  libraries: Libraries,
+  brand = readExperienceBrand(process.env)
 ): MiddlewareType<StateT, ContextT> {
   return async (ctx, next) => {
     await next();
@@ -41,6 +43,7 @@ export default function koaAccountCenterSsr<StateT, ContextT extends WithI18nCon
     ctx.body = ctx.body.replace(
       accountCenterSsrPlaceholder,
       `Object.freeze(${JSON.stringify({
+        ...(brand && { brand }),
         signInExperience: { data: signInExperience },
       } satisfies AccountCenterSsrData)})`
     );

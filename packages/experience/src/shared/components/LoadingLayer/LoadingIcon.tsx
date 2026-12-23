@@ -3,6 +3,7 @@ import classNames from 'classnames';
 import LoadingSvg from '@/assets/icons/loading-icon.svg?react';
 import seal48 from '@/assets/images/seal-loader-48.webp';
 import seal96 from '@/assets/images/seal-loader-96.webp';
+import { getExperienceBrand } from '@/shared/utils/experience-brand';
 
 import styles from './index.module.scss';
 
@@ -14,8 +15,7 @@ type Props = IconProps & {
   readonly size?: 'inline' | 'section';
 };
 
-// Keep the upstream drawing available to make monthly rebases straightforward.
-export const UpstreamLoadingIcon = ({ className }: IconProps) => (
+const UpstreamLoadingIcon = ({ className }: IconProps) => (
   <LoadingSvg className={classNames(styles.upstreamLoadingIcon, className)} />
 );
 
@@ -30,7 +30,7 @@ const line = `M-12 21${wave(1.6)}`;
 const sea = `${line} V24 H-12 Z`;
 const back = `M-6 21${wave(1.2, 6)} V24 H-12 Z`;
 
-const LoadingIcon = ({ className, size = 'inline' }: Props) => (
+const SealLoadingIcon = ({ className, size = 'inline' }: Props) => (
   <svg
     viewBox="0 0 24 24"
     fill="none"
@@ -70,5 +70,12 @@ const LoadingIcon = ({ className, size = 'inline' }: Props) => (
     </g>
   </svg>
 );
+
+const LoadingIcon = (props: Props) =>
+  getExperienceBrand() === 'snatcherseal' ? (
+    <SealLoadingIcon {...props} />
+  ) : (
+    <UpstreamLoadingIcon className={props.className} />
+  );
 
 export default LoadingIcon;
