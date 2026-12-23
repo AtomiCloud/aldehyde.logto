@@ -80,13 +80,8 @@ const parseSetting = (
   };
 };
 
-const parseOverrides = (raw: string): Parsed => {
-  const { value, problem } = parseJson(raw);
-
-  if (problem) {
-    return { overrides: {}, problems: [problem] };
-  }
-
+/** Checks an already-parsed value as per-type overrides; bad pieces become problems. */
+export const checkLoaderOverrides = (value: unknown): Parsed => {
   if (!isRecord(value)) {
     return {
       overrides: {},
@@ -108,31 +103,23 @@ const parseOverrides = (raw: string): Parsed => {
   };
 };
 
+export const parseLoaderOverrides = (raw: string): Parsed => {
+  const { value, problem } = parseJson(raw);
+
+  return problem ? { overrides: {}, problems: [problem] } : checkLoaderOverrides(value);
+};
+
+export type LoaderOverrides = Parsed['overrides'];
+
 /**
- * Resolves the loaders for a deployment. Returns `undefined` for plain upstream Logto: no brand and
- * no usable override. Anything invalid is skipped with ONE warning for the whole variable, and that
- * piece keeps the preset's value, so a typo never breaks sign-in.
+ * The preset of a brand (upstream's when there is none) with the overrides on top. `undefined` for
+ * plain upstream Logto: no brand and nothing overridden.
  */
-export const readExperienceLoaders = (
-  env: Record<string, string | undefined>,
-  brand?: ExperienceBrand,
-  logger: Logger = consoleLog
+export const resolveLoaders = (
+  brand: ExperienceBrand | undefined,
+  overrides: LoaderOverrides
 ): ExperienceLoaders | undefined => {
   const preset = loaderPresets[brand ?? 'upstream'];
-  const raw = env.ATOMI_EXPERIENCE_LOADERS?.trim();
-
-  if (!raw) {
-    return brand ? preset : undefined;
-  }
-
-  const { overrides, problems } = parseOverrides(raw);
-
-  if (problems.length > 0) {
-    logger.warn(
-      `[experience-loaders] ignoring invalid parts of ATOMI_EXPERIENCE_LOADERS (those keep the ${brand ?? 'upstream'} preset): ${problems.join('; ')}`
-    );
-  }
-
   const isOverridden = Object.values(overrides).some(
     (override) => Object.keys(override).length > 0
   );
@@ -144,4 +131,31 @@ export const readExperienceLoaders = (
   const resolve = (type: LoaderType): LoaderSetting => ({ ...preset[type], ...overrides[type] });
 
   return { page: resolve('page'), section: resolve('section'), button: resolve('button') };
+};
+
+/**
+ * Resolves the loaders for a deployment. Returns `undefined` for plain upstream Logto: no brand and
+ * no usable override. Anything invalid is skipped with ONE warning for the whole variable, and that
+ * piece keeps the preset's value, so a typo never breaks sign-in.
+ */
+export const readExperienceLoaders = (
+  env: Record<string, string | undefined>,
+  brand?: ExperienceBrand,
+  logger: Logger = consoleLog
+): ExperienceLoaders | undefined => {
+  const raw = env.ATOMI_EXPERIENCE_LOADERS?.trim();
+
+  if (!raw) {
+    return resolveLoaders(brand, {});
+  }
+
+  const { overrides, problems } = parseLoaderOverrides(raw);
+
+  if (problems.length > 0) {
+    logger.warn(
+      `[experience-loaders] ignoring invalid parts of ATOMI_EXPERIENCE_LOADERS (those keep the ${brand ?? 'upstream'} preset): ${problems.join('; ')}`
+    );
+  }
+
+  return resolveLoaders(brand, overrides);
 };

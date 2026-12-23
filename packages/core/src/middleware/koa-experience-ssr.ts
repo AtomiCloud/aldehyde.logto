@@ -5,8 +5,7 @@ import type { MiddlewareType } from 'koa';
 import { readOptionalTheme } from '#src/oidc/utils.js';
 import type Libraries from '#src/tenants/Libraries.js';
 import type Queries from '#src/tenants/Queries.js';
-import { readExperienceBrand } from '#src/utils/experience-brand.js';
-import { readExperienceLoaders } from '#src/utils/experience-loaders.js';
+import { readExperienceSettings } from '#src/utils/experience-apps.js';
 import { getExperienceLanguage } from '#src/utils/i18n.js';
 
 import { type WithI18nContext } from './koa-i18next.js';
@@ -43,8 +42,7 @@ const serializeSsrData = (data: SsrData): string =>
 export default function koaExperienceSsr<StateT, ContextT extends WithI18nContext>(
   libraries: Libraries,
   queries: Queries,
-  brand = readExperienceBrand(process.env),
-  loaders = readExperienceLoaders(process.env, brand)
+  settings = readExperienceSettings(process.env)
 ): MiddlewareType<StateT, ContextT> {
   return async (ctx, next) => {
     await next();
@@ -75,6 +73,11 @@ export default function koaExperienceSsr<StateT, ContextT extends WithI18nContex
       lng: typeof ctx.query.lng === 'string' ? ctx.query.lng : undefined,
     });
     const phrases = await libraries.phrases.getPhrases(language);
+
+    // The app that started this sign-in (the same id the page already carries) can have its own look;
+    // an unknown or missing app uses the deployment's default.
+    const look =
+      (logtoUiCookie.appId ? settings.apps?.get(logtoUiCookie.appId) : undefined) ?? settings;
 
     ctx.set('Content-Language', language);
 
@@ -110,8 +113,8 @@ export default function koaExperienceSsr<StateT, ContextT extends WithI18nContex
       ssrPlaceholder,
       () =>
         `Object.freeze(${serializeSsrData({
-          ...(brand && { brand }),
-          ...(loaders && { loaders }),
+          ...(look.brand && { brand: look.brand }),
+          ...(look.loaders && { loaders: look.loaders }),
           signInExperience: {
             ...pick(logtoUiCookie, 'appId', 'organizationId'),
             theme: readOptionalTheme(logtoUiCookie.theme),

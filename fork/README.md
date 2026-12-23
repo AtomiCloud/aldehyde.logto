@@ -57,6 +57,29 @@ Core checks it in [`utils/experience-loaders.ts`](../packages/core/src/utils/exp
 only the checked animation names and integers reach the page, as `loaders` in the SSR data (never
 the raw text).
 
+### One Logto, many apps: the look per app
+
+One Logto can serve several apps, so the look can also be chosen per Logto application, still at
+deploy time. `ATOMI_EXPERIENCE_APPS` (optional, JSON) maps an application id to a brand and loaders:
+
+```json
+{"<application id>": {"brand": "lazytax", "loaders": {"page": {"size": 120}}}}
+```
+
+- **Which app:** the sign-in page reads the id the same way it already does, from `appId` in the
+  sign-in flow cookie (`koa-experience-ssr.ts`). An unmapped app, or no app id, gets the deployment
+  default (`ATOMI_EXPERIENCE_BRAND` and `ATOMI_EXPERIENCE_LOADERS`).
+- **The account page** has no app id it can trust, so it always uses the deployment default.
+- **An app with a `brand`** stands alone: that brand's preset plus the app's own `loaders`. An empty
+  `""` brand means the upstream look for that app. **An app with only `loaders`** keeps the
+  deployment's brand and loader overrides, with its own on top.
+- **Bad values never break sign-in.** Bad JSON ignores the whole map; an unknown brand gives that app
+  the upstream look; bad loader pieces keep the preset. Each case logs one warning per tenant start
+  (one for the whole variable) and every other app is unaffected.
+- Core checks and resolves it once at start in
+  [`utils/experience-apps.ts`](../packages/core/src/utils/experience-apps.ts); only checked brand names
+  and loader values reach the page, as `brand` and `loaders`.
+
 ### How it is wired
 
 - Core reads the brand in [`utils/experience-brand.ts`](../packages/core/src/utils/experience-brand.ts)

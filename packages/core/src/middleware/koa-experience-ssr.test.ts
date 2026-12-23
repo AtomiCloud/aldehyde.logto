@@ -2,6 +2,7 @@ import { Theme, ssrPlaceholder } from '@logto/schemas';
 
 import { mockSignInExperience } from '#src/__mocks__/sign-in-experience.js';
 import { MockTenant } from '#src/test-utils/tenant.js';
+import { readExperienceSettings } from '#src/utils/experience-apps.js';
 import { createContextWithRouteParameters } from '#src/utils/test-utils.js';
 
 import koaExperienceSsr from './koa-experience-ssr.js';
@@ -98,17 +99,20 @@ describe('koaExperienceSsr()', () => {
 
   it('should carry the configured product brand to the page', async () => {
     const ctx = ctxWithCookie('{}');
-    await koaExperienceSsr(tenant.libraries, tenant.queries, 'snatcherseal')(ctx, next);
+    await koaExperienceSsr(tenant.libraries, tenant.queries, { brand: 'snatcherseal' })(ctx, next);
 
     expect(readSsrData(ctx.body)).toMatchObject({ brand: 'snatcherseal' });
   });
 
   it('should carry the resolved loaders, and only those, to the page', async () => {
     const ctx = ctxWithCookie('{}');
-    await koaExperienceSsr(tenant.libraries, tenant.queries, 'lazytax', {
-      page: { animation: 'wisp', size: 120 },
-      section: { animation: 'wisp', size: 64 },
-      button: { animation: 'butterfly', size: 24 },
+    await koaExperienceSsr(tenant.libraries, tenant.queries, {
+      brand: 'lazytax',
+      loaders: {
+        page: { animation: 'wisp', size: 120 },
+        section: { animation: 'wisp', size: 64 },
+        button: { animation: 'butterfly', size: 24 },
+      },
     })(ctx, next);
 
     expect(readSsrData(ctx.body)).toMatchObject({
@@ -123,6 +127,86 @@ describe('koaExperienceSsr()', () => {
 
     expect(readSsrData(ctx.body)).not.toHaveProperty('loaders');
     expect(readSsrData(ctx.body)).not.toHaveProperty('brand');
+  });
+
+  describe('look per app (ATOMI_EXPERIENCE_APPS)', () => {
+    const warn = jest.fn();
+    const settings = (env: Record<string, string>) => readExperienceSettings(env, { warn });
+    const run = async (cookie: string, env: Record<string, string>) => {
+      const ctx = ctxWithCookie(cookie);
+      await koaExperienceSsr(tenant.libraries, tenant.queries, settings(env))(ctx, next);
+      return readSsrData(ctx.body);
+    };
+    const env = {
+      ATOMI_EXPERIENCE_BRAND: 'snatcherseal',
+      ATOMI_EXPERIENCE_APPS: JSON.stringify({
+        app_lazy: { brand: 'lazytax', loaders: { page: { size: 120 } } },
+        app_plain: { brand: '' },
+        app_size_only: { loaders: { button: { size: 30 } } },
+      }),
+    };
+
+    it('uses the mapped app’s own brand and loaders', async () => {
+      const data = await run(JSON.stringify({ appId: 'app_lazy' }), env);
+      expect(data).toMatchObject({
+        brand: 'lazytax',
+        loaders: { page: { animation: 'wisp', size: 120 }, button: { animation: 'butterfly' } },
+      });
+      expect(warn.mock.calls.map(([message]) => String(message)).join(',')).not.toContain(
+        'app_lazy'
+      );
+    });
+
+    it('uses the deployment default for an unmapped app', async () => {
+      const data = await run(JSON.stringify({ appId: 'app_other' }), env);
+      expect(data).toMatchObject({
+        brand: 'snatcherseal',
+        loaders: { page: { animation: 'seal', size: 48 } },
+      });
+    });
+
+    it('uses the deployment default when there is no app id', async () => {
+      const data = await run('{}', env);
+      expect(data).toMatchObject({ brand: 'snatcherseal', loaders: { page: { size: 48 } } });
+    });
+
+    it('keeps the deployment brand for an app that only sets loaders', async () => {
+      const data = await run(JSON.stringify({ appId: 'app_size_only' }), env);
+      expect(data).toMatchObject({
+        brand: 'snatcherseal',
+        loaders: { page: { animation: 'seal', size: 48 }, button: { animation: 'seal', size: 30 } },
+      });
+    });
+
+    it('draws the upstream look for an app whose brand is unknown, with one warning', async () => {
+      const data = await run(JSON.stringify({ appId: 'app_bad' }), {
+        ...env,
+        ATOMI_EXPERIENCE_APPS: JSON.stringify({ app_bad: { brand: 'nope' } }),
+      });
+      expect(data).not.toHaveProperty('brand');
+      expect(data).not.toHaveProperty('loaders');
+      expect(warn).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['{"app_lazy":', '[1,2]', '"app_lazy"', 'null'])(
+      'never breaks sign-in on a bad map %p: the default applies and one warning is logged',
+      async (map) => {
+        const data = await run(JSON.stringify({ appId: 'app_lazy' }), {
+          ...env,
+          ATOMI_EXPERIENCE_APPS: map,
+        });
+        expect(data).toMatchObject({ brand: 'snatcherseal' });
+        expect(warn).toHaveBeenCalledTimes(1);
+      }
+    );
+
+    it('has no effect on the default when no map is set', async () => {
+      const data = await run(JSON.stringify({ appId: 'app_lazy' }), {
+        ATOMI_EXPERIENCE_BRAND: 'snatcherseal',
+      });
+      expect(data).toMatchObject({ brand: 'snatcherseal' });
+      expect(warn).not.toHaveBeenCalled();
+    });
   });
 
   describe('theme override from the flow cookie', () => {
