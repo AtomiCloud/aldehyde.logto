@@ -5,6 +5,7 @@ import {
   formFromCustomData,
   customDataTextWithLoadingScreen,
   customDataWithStoredLoadingScreen,
+  saveOrdinaryThenCustomData,
   normalizeBrand,
   resolvePreview,
   hasErrors,
@@ -268,5 +269,70 @@ describe('the settings form\u2019s custom data guard', () => {
     );
 
     expect(baseline).toEqual({ ...loaded, loadingScreen: null });
+  });
+
+  describe('the order of the settings save', () => {
+    const conflict = new Error('409');
+    const isConflict = (error: unknown) => error === conflict;
+    const app = { name: 'App', customData: { a: 1 } };
+
+    it('saves nothing of the custom data when an ordinary setting is refused', async () => {
+      const replace = jest.fn(async () => ({ a: 2 }));
+
+      await expect(
+        saveOrdinaryThenCustomData(
+          async () => {
+            throw new Error('invalid redirect URI');
+          },
+          replace,
+          isConflict
+        )
+      ).rejects.toThrow('invalid redirect URI');
+      expect(replace).not.toHaveBeenCalled();
+    });
+
+    it('returns the replaced custom data with the saved settings', async () => {
+      expect(
+        await saveOrdinaryThenCustomData(
+          async () => app,
+          async () => ({ a: 2 }),
+          isConflict
+        )
+      ).toEqual({ status: 'saved', app: { name: 'App', customData: { a: 2 } } });
+    });
+
+    it('does not touch the custom data when the box was not edited', async () => {
+      expect(await saveOrdinaryThenCustomData(async () => app, undefined, isConflict)).toEqual({
+        status: 'saved',
+        app,
+      });
+    });
+
+    it('says the custom data was changed elsewhere, after the ordinary settings were saved', async () => {
+      const saveOrdinary = jest.fn(async () => app);
+
+      expect(
+        await saveOrdinaryThenCustomData(
+          saveOrdinary,
+          async () => {
+            throw conflict;
+          },
+          isConflict
+        )
+      ).toEqual({ status: 'custom-data-changed' });
+      expect(saveOrdinary).toHaveBeenCalledTimes(1);
+    });
+
+    it('passes any other failure on', async () => {
+      await expect(
+        saveOrdinaryThenCustomData(
+          async () => app,
+          async () => {
+            throw new Error('network');
+          },
+          isConflict
+        )
+      ).rejects.toThrow('network');
+    });
   });
 });

@@ -277,4 +277,40 @@ export const customDataWithStoredLoadingScreen = (
 };
 
 export const customDataChangedMessage =
-  'The custom data of this application was changed somewhere else since you opened this page. Nothing was saved. Reload the page to see the latest custom data, then make your edit again.';
+  'The custom data of this application was changed somewhere else since you opened this page, so your edit of the custom data was not saved. Your other settings were saved. Reload the page to see the latest custom data, then make your edit again.';
+
+type SettingsSaveResult<App> =
+  | { status: 'saved'; app: App }
+  /** The ordinary settings are saved, but the custom data was changed elsewhere: it is not replaced. */
+  | { status: 'custom-data-changed' };
+
+/**
+ * The settings form's Save, in an order that keeps a failure easy to understand: the ordinary
+ * settings go first, and the person's custom data edit (if any) only after they were accepted. So a
+ * refused ordinary setting (the common failure) saves nothing at all and can be retried as it is. If
+ * the custom data is then found changed elsewhere (`isConflict`), the ordinary settings are already
+ * saved and the result says so. `replaceCustomData` is left out when the box was not edited.
+ */
+export const saveOrdinaryThenCustomData = async <
+  App extends { customData: Record<string, unknown> },
+>(
+  saveOrdinary: () => Promise<App>,
+  replaceCustomData: (() => Promise<Record<string, unknown>>) | undefined,
+  isConflict: (error: unknown) => boolean
+): Promise<SettingsSaveResult<App>> => {
+  const app = await saveOrdinary();
+
+  if (!replaceCustomData) {
+    return { status: 'saved', app };
+  }
+
+  try {
+    return { status: 'saved', app: { ...app, customData: await replaceCustomData() } };
+  } catch (error) {
+    if (isConflict(error)) {
+      return { status: 'custom-data-changed' };
+    }
+
+    throw error;
+  }
+};
