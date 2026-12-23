@@ -35,6 +35,7 @@ import BackchannelLogout from './BackchannelLogout';
 import ConcurrentDeviceLimit from './ConcurrentDeviceLimit';
 import EndpointsAndCredentials, { type ApplicationSecretRow } from './EndpointsAndCredentials';
 import GuideDrawer from './GuideDrawer';
+import LoadingScreen from './LoadingScreen';
 import MachineToMachineTabs from './MachineToMachineTabs';
 import RefreshTokenSettings from './RefreshTokenSettings';
 import Settings from './Settings';
@@ -258,6 +259,9 @@ function ApplicationDetailsContent({ data, secrets, oidcConfig, onApplicationUpd
               <ConcurrentDeviceLimit />
             )}
           </DetailsForm>
+          {data.type !== ApplicationType.MachineToMachine && (
+            <LoadingScreen data={data} onApplicationUpdated={onApplicationUpdated} />
+          )}
         </FormProvider>
         {tab === ApplicationDetailsTabs.Settings && (
           <UnsavedChangesAlertModal hasUnsavedChanges={!isDeleted && isDirty} onConfirm={reset} />
