@@ -450,6 +450,28 @@ describe('ExperienceInteraction class', () => {
         expect(signInUserQueries.updateUserById).not.toHaveBeenCalled();
       });
 
+      it.each([
+        { name: 'refuses a password reset for the test account', user: testAccount, refused: true },
+        { name: 'still lets any other user reset a password', user: mockUser, refused: false },
+      ])('$name', async ({ user, refused }) => {
+        const { experienceInteraction, signInUserQueries } = createSignInInteraction({
+          user,
+          interactionEvent: InteractionEvent.ForgotPassword,
+        });
+        experienceInteraction.profile.unsafeSet({
+          passwordEncrypted: 'encrypted',
+          passwordEncryptionMethod: UsersPasswordEncryptionMethod.Argon2i,
+        });
+
+        await (refused
+          ? expect(experienceInteraction.submit()).rejects.toMatchObject({
+              code: 'auth.forbidden',
+              status: 403,
+            })
+          : experienceInteraction.submit());
+        expect(signInUserQueries.updateUserById).toHaveBeenCalledTimes(refused ? 0 : 1);
+      });
+
       it('still lets any other user link a social identity at sign-in', async () => {
         const { experienceInteraction, signInUserQueries } = createSignInInteraction();
         experienceInteraction.profile.unsafeSet(attackerGoogle);
