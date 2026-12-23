@@ -315,7 +315,6 @@ CI is [`.github/workflows/atomi-product.yml`](../.github/workflows/atomi-product
 | that check is not vacuous | same tree with only the page patch reverted must show the signature on both pages | `no-signature-planted` job |
 | account-center branding unit test | upstream jest test, updated to expect no signature | `patch-quality` job |
 | seal loaders + Shimmer busy buttons | focused experience jest tests + component lint/stylelint | `patch-quality` job |
-| old-pin to current-pin monthly replay | disposable `v1.46.0 -> v1.47.0` rebase + harness | `rebase-exercise` job |
 | multi-arch image (amd64 + arm64), commit-specific tags + digest; bare version only on explicit release | gated `docker/build-push-action` after every preceding job | `image` job |
 
 `jwt-customizer` and `magic-link` remain unmodified upstream features. The fork
@@ -341,8 +340,8 @@ one-time-token lifecycle deterministically, but they do not replay a full browse
 sign-in with a persisted customizer nor the end-to-end magic-link email round trip.
 Those remain covered by the upstream integration suite on upstream's own topology;
 reproducing that topology against a single production image is out of scope for the
-one-job fork. Image publication depends on these regressions, the fork-specific
-boot/API checks, and the disposable monthly-rebase exercise.
+one-job fork. Image publication depends on these regressions and the fork-specific
+boot/API checks.
 
 ### Running the harness locally
 
@@ -352,5 +351,4 @@ fork/harness/run.sh        # requires docker
 fork/harness/image-sit.sh aldehyde-product-sit:local
 fork/harness/no-signature.sh aldehyde-product-sit:local
 fork/harness/no-signature.sh <unpatched-image> --expect-signature
-fork/rebase-exercise.sh refs/tags/v1.46.0 refs/tags/v1.47.0
 ```
