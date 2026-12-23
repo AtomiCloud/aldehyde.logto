@@ -52,7 +52,8 @@ export default function koaExperienceSsr<StateT, ContextT extends WithI18nContex
   queries: Queries,
   settings = readExperienceSettings(process.env),
   // The app's own loading screen, read from its `custom_data` on every page load: one primary-key
-  // lookup of one key, run alongside the queries below, so it adds no step and nothing to cache.
+  // lookup of one key, run alongside the queries below, with a short deadline (150 ms), so it adds
+  // no step, nothing to cache, and never holds the page back.
   loadingScreens: LoadingScreenSource = createLoadingScreenSource(
     createLoadingScreenQueries(queries.pool).findLoadingScreenByApplicationId
   )
@@ -90,8 +91,11 @@ export default function koaExperienceSsr<StateT, ContextT extends WithI18nContex
     });
     const phrases = await libraries.phrases.getPhrases(language);
 
-    // The app that started this sign-in (the same id the page already carries) can have its own look;
-    // an unknown or missing app uses the deployment's default. The app's own setting goes on top of
+    // The app that started this sign-in (the same id the page already carries, written by core into
+    // the `_logto` cookie from the real authorization request) can have its own look. The cookie is
+    // only a hint, and all it can select is a look an admin already set; the interaction's own client
+    // id would cost another read (see fork/README.md, "Which app id"). An unknown or missing app uses
+    // the deployment's default. The app's own setting goes on top of
     // that. Pictures the page's security headers (set just before this) would block are dropped.
     const look = dropBlockedImages(
       applyLoadingScreen(

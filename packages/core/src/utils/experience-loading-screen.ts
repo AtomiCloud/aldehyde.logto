@@ -157,40 +157,164 @@ export type LoadingScreenSource = (appId?: string) => Promise<AppLoadingScreen |
 
 const maxRemembered = 500;
 const readFailureWarnEveryMs = 60_000;
+const maxProblemsShown = 8;
+const maxProblemsTextLength = 600;
 
 /**
- * Wraps a reader of the raw `loadingScreen` value. Nothing here can break sign-in: a failed read, a
- * bad value or a bad piece gives the default, and each app's problems are logged ONCE until they
- * change or are fixed (never once per page load); a failing database logs once a minute at most.
+ * How long a page waits for the lookup. The lookup runs beside the page's own queries (the sign-in
+ * experience, the phrases), so this is the most it can ever add, and only if it is the slowest of them.
+ * A primary-key read of one key takes a few milliseconds even on a remote database; 150 ms is
+ * generous for that and still below what a visitor notices before the loader appears. Past it, the
+ * page is served with the default look.
+ */
+export const loadingScreenReadTimeoutMs = 150;
+
+/**
+ * The most lookups that may have timed out and still be waiting for the database. A lookup that timed
+ * out keeps its connection until the database answers (it cannot be cancelled from here), so this
+ * keeps a slow database from handing the pool to loading screen lookups: past it, pages skip the
+ * lookup until some answer. A healthy database never reaches it.
+ */
+export const loadingScreenMaxLate = 4;
+
+/**
+ * The most lookups in flight at all (the guard for the first 150 ms of an outage, before any lookup
+ * has timed out). Next to a pool of 20 connections (`DATABASE_POOL_SIZE`), these lookups can never
+ * take more than 8 of them. A healthy lookup lasts a few milliseconds, so 8 at once is about
+ * 1,500 page loads a second.
+ */
+export const loadingScreenMaxInFlight = 8;
+
+/** A bounded text of all problems of one app: a bad setting cannot make the log line grow. */
+const summarize = (problems: string[]) => {
+  const shown = problems.slice(0, maxProblemsShown).join('; ');
+  const more =
+    problems.length > maxProblemsShown ? `; and ${problems.length - maxProblemsShown} more` : '';
+
+  return `${shown}${more}`.slice(0, maxProblemsTextLength);
+};
+
+type SourceOptions = { timeoutMs?: number; maxInFlight?: number; maxLate?: number };
+
+const timedOut = Symbol('timed out');
+
+/**
+ * Wraps a reader of the raw `loadingScreen` value. Nothing here can break or slow down sign-in:
+ *
+ * - a lookup that takes longer than `timeoutMs`, or fails, gives the default look; a late answer is
+ *   dropped, and at most `maxLate` timed-out lookups (and `maxInFlight` lookups) wait for the database
+ *   at once, the rest are skipped;
+ * - a bad value or a bad piece gives the default for that piece, and each app's problems are logged
+ *   ONCE until they change or are fixed (never once per page load), with the memory of that bounded
+ *   (the oldest app is forgotten first) and each line bounded in length;
+ * - a failing or slow database logs once a minute at most.
  */
 export const createLoadingScreenSource = (
   read: (appId: string) => Promise<unknown>,
   logger: Logger = consoleLog,
-  now: () => number = Date.now
+  now: () => number = Date.now,
+  {
+    timeoutMs = loadingScreenReadTimeoutMs,
+    maxInFlight = loadingScreenMaxInFlight,
+    maxLate = loadingScreenMaxLate,
+  }: SourceOptions = {}
 ): LoadingScreenSource => {
   const warned = new Map<string, string>();
-  // Stateful by nature: when the last read failure was logged.
+  // Stateful by nature: when the last read failure was logged, and how many lookups are running.
   // eslint-disable-next-line @silverhand/fp/no-let
   let lastReadFailure = Number.NEGATIVE_INFINITY;
+  // eslint-disable-next-line @silverhand/fp/no-let
+  let inFlight = 0;
+  // eslint-disable-next-line @silverhand/fp/no-let
+  let late = 0;
+
+  const warnReadProblem = (why: string) => {
+    if (now() - lastReadFailure >= readFailureWarnEveryMs) {
+      // eslint-disable-next-line @silverhand/fp/no-mutation
+      lastReadFailure = now();
+      logger.warn(
+        `[loading-screen] could not read the loading screen of an application (${why}), using the default`
+      );
+    }
+  };
+
+  const rememberWarned = (appId: string, text: string) => {
+    // The ids come from a cookie, but only an id that has a stored setting ever gets here.
+    warned.delete(appId);
+    warned.set(appId, text);
+
+    if (warned.size > maxRemembered) {
+      const [oldest] = warned.keys();
+
+      if (oldest !== undefined) {
+        warned.delete(oldest);
+      }
+    }
+  };
 
   return async (appId) => {
     if (!appId) {
       return;
     }
 
+    if (inFlight >= maxInFlight || late >= maxLate) {
+      warnReadProblem(
+        `${late} timed out and ${inFlight} lookups are still waiting for the database`
+      );
+
+      return;
+    }
+
+    // eslint-disable-next-line @silverhand/fp/no-mutation
+    inFlight += 1;
+    // eslint-disable-next-line @silverhand/fp/no-let
+    let isLate = false;
+    const reading = (async () => {
+      try {
+        return await read(appId);
+      } finally {
+        // eslint-disable-next-line @silverhand/fp/no-mutation
+        inFlight -= 1;
+
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+        if (isLate) {
+          // eslint-disable-next-line @silverhand/fp/no-mutation
+          late -= 1;
+        }
+      }
+    })();
+    // A late failure must not become an unhandled rejection.
+    // eslint-disable-next-line promise/prefer-await-to-then
+    reading.catch(async () => null);
+    // eslint-disable-next-line @silverhand/fp/no-let
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<typeof timedOut>((resolve) => {
+      // eslint-disable-next-line @silverhand/fp/no-mutation
+      timer = setTimeout(() => {
+        // eslint-disable-next-line @silverhand/fp/no-mutation
+        isLate = true;
+        // eslint-disable-next-line @silverhand/fp/no-mutation
+        late += 1;
+        resolve(timedOut);
+      }, timeoutMs);
+    });
+
     try {
-      const { setting, problems } = checkLoadingScreen(await read(appId));
-      const text = problems.join('; ');
+      const raw = await Promise.race([reading, timeout]);
+
+      if (raw === timedOut) {
+        warnReadProblem(`no answer within ${timeoutMs} ms`);
+
+        return;
+      }
+
+      const { setting, problems } = checkLoadingScreen(raw);
+      const text = summarize(problems);
 
       if (problems.length === 0) {
         warned.delete(appId);
       } else if (warned.get(appId) !== text) {
-        // The ids come from a cookie, but only an id that has a stored setting ever gets here.
-        if (warned.size >= maxRemembered) {
-          warned.clear();
-        }
-
-        warned.set(appId, text);
+        rememberWarned(appId, text);
         logger.warn(
           `[loading-screen] ignoring invalid parts of the loadingScreen setting of application ${show(appId)} (the next layer is used for them): ${text}`
         );
@@ -198,13 +322,9 @@ export const createLoadingScreenSource = (
 
       return setting;
     } catch {
-      if (now() - lastReadFailure >= readFailureWarnEveryMs) {
-        // eslint-disable-next-line @silverhand/fp/no-mutation
-        lastReadFailure = now();
-        logger.warn(
-          '[loading-screen] could not read the loading screen of an application, using the default'
-        );
-      }
+      warnReadProblem('the read failed');
+    } finally {
+      clearTimeout(timer);
     }
   };
 };

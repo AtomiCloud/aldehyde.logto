@@ -299,9 +299,9 @@ describe('createLoadingScreenSource()', () => {
   it('logs ONE warning for a bad value however many pages are loaded', async () => {
     const source = createLoadingScreenSource(
       async () => ({ page: { size: 5000 }, button: { size: 30 } }),
-      {
-        warn,
-      }
+      { warn },
+      Date.now,
+      { maxInFlight: 100 }
     );
 
     const settings = await Promise.all(Array.from({ length: 20 }, async () => source('app_bad')));
@@ -341,10 +341,26 @@ describe('createLoadingScreenSource()', () => {
     expect(warn).toHaveBeenCalledTimes(2);
   });
 
-  it('bounds what it remembers', async () => {
+  it('bounds what it remembers: the oldest app is forgotten first, not everything', async () => {
     const source = createLoadingScreenSource(async () => ({ page: { size: 1 } }), { warn });
-    await Promise.all(Array.from({ length: 600 }, async (_, index) => source(`app_${index}`)));
-    expect(warn).toHaveBeenCalledTimes(600);
+    for (const index of Array.from({ length: 501 }, (_, key) => key)) {
+      // eslint-disable-next-line no-await-in-loop
+      await source(`app_${index}`);
+    }
+    expect(warn).toHaveBeenCalledTimes(501);
+    await source('app_500'); // Remembered: silent
+    expect(warn).toHaveBeenCalledTimes(501);
+    await source('app_0'); // Forgotten: says it again
+    expect(warn).toHaveBeenCalledTimes(502);
+  });
+
+  it('bounds the length of one warning however many things are wrong', async () => {
+    const wrong = Object.fromEntries(Array.from({ length: 200 }, (_, index) => [`key${index}`, 1]));
+    const source = createLoadingScreenSource(async () => ({ page: wrong }), { warn });
+    await source('app_wide');
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0]).length).toBeLessThan(900);
+    expect(String(warn.mock.calls[0]?.[0])).toContain('more');
   });
 
   it('never throws on a failed read and logs it at most once a minute', async () => {

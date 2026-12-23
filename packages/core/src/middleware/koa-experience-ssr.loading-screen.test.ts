@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- one scenario file per behaviour; the lines are the scenarios */
 import { Theme, ssrPlaceholder } from '@logto/schemas';
 import { GlobalValues } from '@logto/shared';
 import { createMockUtils } from '@logto/shared/esm';
@@ -265,7 +266,7 @@ describe('the loading screen of an app (customData.loadingScreen) on the sign-in
   it('falls back, with ONE warning however many pages load, when the setting is bad', async () => {
     const stored = { app_a: { brand: 'nope', page: { size: 5000 }, button: { size: 30 } } };
     const read = jest.fn(async (id: string) => stored[id as keyof typeof stored]);
-    const source = createLoadingScreenSource(read, { warn });
+    const source = createLoadingScreenSource(read, { warn }, Date.now, { maxInFlight: 100 });
 
     const pages = await Promise.all(
       Array.from({ length: 10 }, async () => {
@@ -309,6 +310,34 @@ describe('the loading screen of an app (customData.loadingScreen) on the sign-in
       source
     )(ctx, next);
 
+    expect(readSsrData(ctx.body)).toMatchObject({ brand: 'lazytax' });
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('serves the page with the default look when the lookup is slower than its deadline', async () => {
+    const ctx = ctxFor(JSON.stringify({ appId: 'app_a' }));
+    const source = createLoadingScreenSource(
+      async () =>
+        new Promise((resolve) => {
+          setTimeout(() => {
+            resolve({ brand: 'snatcherseal', page: { size: 99 } });
+          }, 600);
+        }),
+      { warn },
+      Date.now,
+      { timeoutMs: 40 }
+    );
+    const started = Date.now();
+
+    await koaExperienceSsr(
+      tenant.libraries,
+      tenant.queries,
+      readExperienceSettings({ ATOMI_EXPERIENCE_BRAND: 'lazytax' }, { warn }),
+      source
+    )(ctx, next);
+
+    // The page did not wait for the slow answer, and carries the deployment default
+    expect(Date.now() - started).toBeLessThan(400);
     expect(readSsrData(ctx.body)).toMatchObject({ brand: 'lazytax' });
     expect(warn).toHaveBeenCalledTimes(1);
   });
@@ -438,3 +467,4 @@ describe('the account page', () => {
     expect(getCookie).not.toHaveBeenCalled();
   });
 });
+/* eslint-enable max-lines */
