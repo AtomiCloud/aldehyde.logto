@@ -8,8 +8,10 @@ import {
   type ExperienceBrand,
   type ExperienceLoaders,
   type LoaderAnimation,
+  type LoaderImage,
   type LoaderSetting,
   type LoaderType,
+  checkLoaderImageUrl,
   loaderAnimations,
   loaderPresets,
   loaderSizeRange,
@@ -49,20 +51,56 @@ const parseJson = (raw: string): { value?: unknown; problem?: string } => {
   }
 };
 
+/** Whether a setting may carry `image`: only the per-app setting does, never the deployment env. */
+type CheckOptions = { allowImage?: boolean };
+
+/** Checks `{ src, still? }`. A bad `src` drops the picture; a bad `still` drops only the still. */
+const parseImage = (
+  type: LoaderType,
+  value: unknown
+): { image?: LoaderImage; problems: string[] } => {
+  if (!isRecord(value)) {
+    return { problems: [`${type}.image: expected an object, got ${show(value)}`] };
+  }
+
+  const source = checkLoaderImageUrl(value.src);
+  const still = 'still' in value ? checkLoaderImageUrl(value.still) : undefined;
+  const unknownKeys = Object.keys(value).filter((key) => key !== 'src' && key !== 'still');
+
+  return {
+    ...(source.url && { image: { src: source.url, ...(still?.url && { still: still.url }) } }),
+    problems: [
+      ...(source.problem ? [`${type}.image.src: ${source.problem}, the picture is not used`] : []),
+      ...(source.url && still?.problem
+        ? [`${type}.image.still: ${still.problem}, no still is used`]
+        : []),
+      ...unknownKeys.map((key) => `${type}.image: unknown key ${show(key)}`),
+    ],
+  };
+};
+
 const parseSetting = (
   type: LoaderType,
-  setting: unknown
+  setting: unknown,
+  { allowImage = false }: CheckOptions = {}
 ): { override: Override; problems: string[] } => {
   if (!isRecord(setting)) {
     return { override: {}, problems: [`${type}: expected an object, got ${show(setting)}`] };
   }
 
+  const picture = allowImage && 'image' in setting ? parseImage(type, setting.image) : undefined;
+
   return {
     override: {
       ...(isAnimation(setting.animation) && { animation: setting.animation }),
       ...(isSize(setting.size) && { size: setting.size }),
+      ...(picture?.image && { image: picture.image }),
     },
     problems: Object.entries(setting).flatMap(([key, value]) => {
+      if (key === 'image' && allowImage) {
+        return picture?.problems ?? [];
+      }
+
       if (key === 'animation') {
         return isAnimation(value) ? [] : [`${type}.animation: unknown animation ${show(value)}`];
       }
@@ -81,7 +119,7 @@ const parseSetting = (
 };
 
 /** Checks an already-parsed value as per-type overrides; bad pieces become problems. */
-export const checkLoaderOverrides = (value: unknown): Parsed => {
+export const checkLoaderOverrides = (value: unknown, options: CheckOptions = {}): Parsed => {
   if (!isRecord(value)) {
     return {
       overrides: {},
@@ -91,7 +129,7 @@ export const checkLoaderOverrides = (value: unknown): Parsed => {
 
   const parsed = Object.entries(value).map(([type, setting]) =>
     isType(type)
-      ? { type, ...parseSetting(type, setting) }
+      ? { type, ...parseSetting(type, setting, options) }
       : { type: undefined, override: {}, problems: [`unknown loader type ${show(type)}`] }
   );
 

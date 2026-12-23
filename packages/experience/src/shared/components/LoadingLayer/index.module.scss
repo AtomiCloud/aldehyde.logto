@@ -136,3 +136,11 @@
     transform: rotate(360deg);
   }
 }
+
+// An app's own picture: the box is sized up front, so the page does not shift while it loads.
+.image {
+  display: inline-block;
+  flex-shrink: 0;
+  overflow: hidden;
+  line-height: 0;
+}

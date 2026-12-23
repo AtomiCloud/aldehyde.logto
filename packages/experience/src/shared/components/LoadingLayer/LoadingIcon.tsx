@@ -10,7 +10,9 @@ import wispStill from '@/assets/images/wisp-loader-still.webp';
 import wisp from '@/assets/images/wisp-loader.webp';
 import { getExperienceBrand } from '@/shared/utils/experience-brand';
 import { getLoaderSetting } from '@/shared/utils/experience-loaders';
+import { useIsLoaderImageFailed } from '@/shared/utils/loader-image';
 
+import ImageLoadingIcon from './ImageLoadingIcon';
 import styles from './index.module.scss';
 
 type IconProps = {
@@ -135,8 +137,14 @@ const FramesLoadingIcon = ({ kind, className, width, height }: FramesProps) => {
 };
 
 const LoadingIcon = ({ className, type = 'button', width, height }: Props) => {
-  const { animation, size } = getLoaderSetting(type);
+  const { animation, size, image } = getLoaderSetting(type);
   const box = { className, width: width ?? size, height: height ?? size };
+  const isImageFailed = useIsLoaderImageFailed(image?.src);
+
+  // An app's own picture, until it fails to load: then the animation (same box) takes its place.
+  if (image && !isImageFailed) {
+    return <ImageLoadingIcon image={image} {...box} />;
+  }
 
   switch (animation) {
     case 'seal': {
