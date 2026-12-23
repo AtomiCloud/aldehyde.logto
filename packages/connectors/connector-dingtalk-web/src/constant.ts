@@ -44,6 +44,7 @@ export const defaultMetadata: ConnectorMetadata = {
       required: true,
       type: ConnectorConfigFormItemType.Text,
       placeholder: '<client-secret>',
+      isConfidential: true,
     },
     {
       key: 'scope',
@@ -52,6 +53,17 @@ export const defaultMetadata: ConnectorMetadata = {
       required: false,
       placeholder: 'Enter the scopes (separated by a space)',
       description: "The `scope` determines permissions granted by the user's authorization. ",
+    },
+    {
+      key: 'disableEmailSync',
+      type: ConnectorConfigFormItemType.Switch,
+      required: false,
+      label: 'Disable Email Sync',
+      description:
+        'Stop syncing the `email` field returned by DingTalk to the user profile. Turn this on if you do not want DingTalk to supply the email address.',
+      tooltip:
+        'DingTalk reports no verification state for `email`. Turning this on leaves the address in `rawData` only.',
+      defaultValue: false,
     },
   ],
 };

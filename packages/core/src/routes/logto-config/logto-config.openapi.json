@@ -128,7 +128,7 @@
     "/api/configs/jwt-customizer": {
       "get": {
         "summary": "Get all JWT customizers",
-        "description": "Get all JWT customizers for the tenant.",
+        "description": "Get all JWT customizers for the tenant. Do not hardcode secrets directly in `script`; store sensitive values in `environmentVariables` instead.",
         "responses": {
           "200": {
             "description": "The JWT customizers."
@@ -322,7 +322,7 @@
     "/api/configs/actions": {
       "get": {
         "summary": "Get all actions",
-        "description": "Get all action configurations for the tenant.",
+        "description": "Get all action configurations for the tenant. Do not hardcode secrets directly in `script`; store sensitive values in `environmentVariables` instead.",
         "responses": {
           "200": {
             "description": "The action configurations."
@@ -567,6 +567,9 @@
                   "properties": {
                     "addConsentPromptForOfflineAccess": {
                       "description": "Experimental. When enabled, Logto adds `consent` to the `prompt` parameter of CIMD authorization requests that include the `offline_access` scope without it, so the client can receive a refresh token. Requests with `prompt=none` are not changed. Defaults to `false`."
+                    },
+                    "refreshTokenTtlInDays": {
+                      "description": "The refresh token lifetime in days (1 to 180) for CIMD clients. Existing refresh tokens keep their expiration. Defaults to 14 days."
                     }
                   }
                 }
@@ -588,6 +591,9 @@
                   },
                   "addConsentPromptForOfflineAccess": {
                     "description": "Experimental. When enabled, Logto adds `consent` to the `prompt` parameter of CIMD authorization requests that include the `offline_access` scope without it, so the client can receive a refresh token. Requests with `prompt=none` are not changed. Defaults to `false`."
+                  },
+                  "refreshTokenTtlInDays": {
+                    "description": "The refresh token lifetime in days (1 to 180) for CIMD clients. Existing refresh tokens keep their expiration. Defaults to 14 days."
                   }
                 }
               }
@@ -603,6 +609,9 @@
                   "properties": {
                     "addConsentPromptForOfflineAccess": {
                       "description": "Experimental. When enabled, Logto adds `consent` to the `prompt` parameter of CIMD authorization requests that include the `offline_access` scope without it, so the client can receive a refresh token. Requests with `prompt=none` are not changed. Defaults to `false`."
+                    },
+                    "refreshTokenTtlInDays": {
+                      "description": "The refresh token lifetime in days (1 to 180) for CIMD clients. Existing refresh tokens keep their expiration. Defaults to 14 days."
                     }
                   }
                 }

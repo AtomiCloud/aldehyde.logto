@@ -55,7 +55,7 @@ describe('logs query plans under the tenant role', () => {
     await pool.end();
   });
 
-  // The shape `findLogs` runs once it filters on the column: one key, newest first.
+  // Mirrors `findLogs` with one payload filter: newest first.
   it.each([
     ['user', 'payload_user_id', 'query-plan-seed-user-1'],
     ['application', 'payload_application_id', 'query-plan-seed-app-1'],
@@ -89,8 +89,25 @@ describe('logs query plans under the tenant role', () => {
     expect(hasSortNode(plan)).toBe(false);
   });
 
+  it('seeks the cursor keyset in index order', async () => {
+    // Mirrors `findLogsForCursor`: audit key prefixes + time window + `(created_at, id)` cursor,
+    // ascending. The row comparison must stay an index condition under RLS.
+    const plan = await explain(sql`
+      select id from logs
+      where (key like ${'Interaction.%'} or key like ${'Unknown%'})
+        and created_at >= now() - interval '1 day'
+        and created_at < now()
+        and (created_at, id) > (now() - interval '1 hour', ${'qp-log-1'})
+      order by created_at, id
+      limit ${501}
+    `);
+
+    expectIndexCondition(plan, /ROW\(created_at/);
+    expect(hasSortNode(plan)).toBe(false);
+  });
+
   it('seeks the webhook execution stats by hook id and time', async () => {
-    // The shape `getHookExecutionStatsByHookId` runs once it filters on the column.
+    // Mirrors the query in `getHookExecutionStatsByHookId`.
     const startTimeExclusive = Date.now() - 24 * 60 * 60 * 1000;
     const plan = await explain(sql`
       select count(*) as request_count,
@@ -98,6 +115,7 @@ describe('logs query plans under the tenant role', () => {
       from logs
       where created_at > to_timestamp(${startTimeExclusive}::double precision / 1000)
         and payload_hook_id = ${'qp-hook-1'}
+        and not (payload ? 'nextAttemptAt')
     `);
 
     expectIndexCondition(plan, 'payload_hook_id');

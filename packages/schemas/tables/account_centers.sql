@@ -1,5 +1,5 @@
 create table account_centers (
-  tenant_id varchar(21) not null
+  tenant_id varchar(64) not null
     references tenants (id) on update cascade on delete cascade,
   id varchar(21) not null,
   /** The whole feature can be disabled */
@@ -10,7 +10,7 @@ create table account_centers (
   /** URL for custom account deletion endpoint */
   delete_account_url varchar(2048),
   /** User-defined custom CSS for the account center */
-  custom_css text,
+  custom_css text /* @capability code */,
   /** Ordered list of custom profile fields to show in the prebuilt account center */
   profile_fields jsonb /* @use AccountCenterProfileFields */,
   /** How recent a user's authentication must be for the Account API to allow sensitive operations */

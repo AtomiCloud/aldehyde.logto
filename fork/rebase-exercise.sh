@@ -6,8 +6,8 @@ set -euo pipefail
 
 readonly script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly repo_root="$(cd "${script_dir}/.." && pwd)"
-readonly old_ref="${1:-refs/tags/v1.41.0}"
-readonly new_ref="${2:-refs/tags/v1.46.0}"
+readonly old_ref="${1:-refs/tags/v1.46.0}"
+readonly new_ref="${2:-refs/tags/v1.47.0}"
 readonly temporary_root="$(mktemp -d "${TMPDIR:-/tmp}/aldehyde-rebase-exercise.XXXXXX")"
 readonly exercise_tree="${temporary_root}/worktree"
 
