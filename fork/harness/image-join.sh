@@ -9,11 +9,14 @@
 #      SBOM; the content of those documents is not read), nothing else;
 #   2. refuse when any target tag already exists, or when the registry cannot say
 #      (only "not found" counts as absent; a tag is never moved here);
-#   3. create all tags in ONE command;
-#   4. read them back: one digest for every tag, a list of exactly
+#   3. build the combined list as a dry run and validate it with the same validator
+#      the lookup and the read-back use (two sources that hold one runtime image
+#      under two platform labels fail here);
+#   4. create all tags in ONE command;
+#   5. read them back: one digest for every tag, a list of exactly
 #      linux/amd64 and linux/arm64, one attestation manifest per platform.
 #
-# If step 3 or 4 fails the tags may be half written (the tags are separate writes
+# If step 4 or 5 fails the tags may be half written (the tags are separate writes
 # even inside one command). They did not exist before, so there is no earlier digest
 # to put back. A rerun is safe and never moves a tag: image-lookup.sh accepts one
 # surviving tag that is a whole two-platform index and image-promote.sh restores only
@@ -66,6 +69,14 @@ done
 
 tag_args=()
 for tag in "${tags[@]}"; do tag_args+=(--tag "$tag"); done
+
+# Build the combined list WITHOUT writing it (dry run) and run the same validator on it
+# that the lookup and the read-back use: exactly amd64 and arm64, two different runtime
+# images, one attestation manifest each, nothing else. Only then are tags written.
+combined="$(docker buildx imagetools create --dry-run "${tag_args[0]}" "${tag_args[1]}" "${image}@${amd64}" "${image}@${arm64}")" ||
+  fail "cannot build the combined list"
+reason="$(image_json_is_whole "the combined list" "linux/amd64,linux/arm64" <<<"$combined")" || fail "$reason"
+
 docker buildx imagetools create "${tag_args[@]}" "${image}@${amd64}" "${image}@${arm64}"
 
 readback_failed() {

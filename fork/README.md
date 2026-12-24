@@ -471,7 +471,7 @@ attestations, which the docker exporter cannot load). The check counts attestati
 Publication is serialized per commit. If either commit-specific tag already
 exists, its digest is reused without rebuilding or replacing that tag; a missing
 alias is restored from the existing digest (`fork/harness/image-promote.sh`). An existing image is reused only when it is a whole index of exactly linux/amd64 and
-linux/arm64, each with the attestation manifest that names its digest (`fork/harness/image-shape.sh`; the provenance and SBOM content is not read); a malformed one stops the run. Conflicting existing digests and
+linux/arm64, each with its own runtime image and the attestation manifest that names its digest (`fork/harness/image-shape.sh`; the provenance and SBOM content is not read); a malformed one stops the run. Conflicting existing digests and
 registry errors fail closed. This keeps reruns from changing an image because of
 new build timestamps or base-image updates.
 
