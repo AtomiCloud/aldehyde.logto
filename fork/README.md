@@ -461,6 +461,11 @@ derived from `fork/UPSTREAM_REF`). It does **not** update the bare `1.47.0` tag
 used by existing deployments. Merging a fork patch therefore requires an explicit
 image-reference change before an existing deployment consumes it.
 
+Each platform is built on a machine of its own architecture (amd64 on `ubuntu-latest`, arm64 on
+`ubuntu-24.04-arm`) and pushed by digest without a tag (`image-build`). Only the `image` job creates
+tags: it joins the two digests into one manifest list and tags that list, so a failed half leaves no tag
+behind. Pull requests build and load both images and push nothing.
+
 Publication is serialized per commit. If either commit-specific tag already
 exists, its digest is reused without rebuilding or replacing that tag; a missing
 alias is restored from the existing digest. Conflicting existing digests and
