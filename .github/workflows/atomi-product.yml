@@ -423,22 +423,10 @@ jobs:
         run: |
           set -euo pipefail
           [[ -f digests/amd64 && -f digests/arm64 ]] || { echo "both platform digests are required" >&2; exit 1; }
-          amd64="$(cat digests/amd64)"; arm64="$(cat digests/arm64)"
-          [[ "$amd64" =~ ^sha256:[0-9a-f]{64}$ && "$arm64" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "invalid digest" >&2; exit 1; }
-          tag_args=()
-          while IFS= read -r tag; do [[ -n "$tag" ]] && tag_args+=(--tag "$tag"); done <<< "$DOCKER_METADATA_OUTPUT_TAGS"
-          docker buildx imagetools create "${tag_args[@]}" "${REGISTRY_IMAGE}@${amd64}" "${REGISTRY_IMAGE}@${arm64}"
-          first_tag="$(head -n1 <<< "$DOCKER_METADATA_OUTPUT_TAGS")"
-          digest="$(docker buildx imagetools inspect "$first_tag" --format '{{json .Manifest}}' | jq -er '.digest')"
-          # Every tag must point at the one manifest list, which lists both platforms.
-          while IFS= read -r tag; do
-            [[ -n "$tag" ]] || continue
-            actual="$(docker buildx imagetools inspect "$tag" --format '{{json .Manifest}}' | jq -er '.digest')"
-            [[ "$actual" == "$digest" ]] || { echo "$tag points at $actual, not $digest" >&2; exit 1; }
-          done <<< "$DOCKER_METADATA_OUTPUT_TAGS"
-          platforms="$(docker buildx imagetools inspect "${REGISTRY_IMAGE}@${digest}" --format '{{json .Manifest}}' | jq -r '[.manifests[]|select(.platform.os!="unknown")|.platform.os+"/"+.platform.architecture]|sort|join(",")')"
-          [[ "$platforms" == "linux/amd64,linux/arm64" ]] || { echo "manifest list holds $platforms" >&2; exit 1; }
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          mapfile -t tag_refs < <(grep . <<< "$DOCKER_METADATA_OUTPUT_TAGS")
+          # Proves both digests, refuses an existing tag, creates the tags in one command
+          # and reads them back (fork/harness/image-join.sh).
+          bash fork/harness/image-join.sh "$REGISTRY_IMAGE" "$(cat digests/amd64)" "$(cat digests/arm64)" "${tag_refs[@]}" >> "$GITHUB_OUTPUT"
       - name: Restore missing commit aliases and promote explicit releases
         if: github.event_name != 'pull_request'
         env:
@@ -449,22 +437,7 @@ jobs:
           FORK_TAG: ${{ steps.ver.outputs.fork_tag }}
           VERSION: ${{ steps.ver.outputs.version }}
           RELEASE: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
-        run: |
-          set -euo pipefail
-          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "invalid published digest" >&2; exit 1; }
-          promote() {
-            docker buildx imagetools create --prefer-index=false --tag "$1" "${REGISTRY_IMAGE}@${DIGEST}"
-            actual="$(docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' | jq -er '.digest')"
-            [[ "$actual" == "$DIGEST" ]] || { echo "promotion changed the digest" >&2; exit 1; }
-          }
-          if [[ -n "$REUSED_DIGEST" ]]; then
-            [[ -n "$SHA_DIGEST" ]] || promote "${REGISTRY_IMAGE}:sha-${GITHUB_SHA}"
-            [[ -n "$FORK_DIGEST" ]] || promote "${REGISTRY_IMAGE}:${FORK_TAG}"
-          fi
-          if [[ "$RELEASE" == true ]]; then
-            promote "${REGISTRY_IMAGE}:${VERSION}"
-            echo "Release alias: ${REGISTRY_IMAGE}:${VERSION}@${DIGEST}" >> "$GITHUB_STEP_SUMMARY"
-          fi
+        run: bash fork/harness/image-promote.sh
       # Report the immutable digest so the chart can pin by digest as well as tag.
       - name: Report the published version and digest
         if: github.event_name != 'pull_request'
