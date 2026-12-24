@@ -290,8 +290,10 @@ jobs:
           push: false
           tags: aldehyde-image-${{ matrix.arch }}:${{ github.sha }}
           labels: ${{ steps.meta.outputs.labels }}
-          provenance: true
-          sbom: true
+          # Attestations make an image index, which the docker exporter cannot load;
+          # a pull request publishes nothing, so they belong to the push build only.
+          provenance: false
+          sbom: false
           cache-from: type=gha,scope=${{ matrix.cache_scope }}
           cache-to: type=gha,mode=max,scope=${{ matrix.cache_scope }}
       - name: Build the ${{ matrix.arch }} image and push it by digest (no tag)
