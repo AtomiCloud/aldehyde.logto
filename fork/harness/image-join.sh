@@ -4,9 +4,11 @@
 #
 # Order, so a wrong input never gets a tag:
 #   1. prove both digests (image-shape.sh): each must be an image index holding exactly the wanted
-#      platform (amd64 digest = linux/amd64, arm64 digest = linux/arm64) and at
-#      least one attestation manifest (provenance and SBOM);
-#   2. refuse when any target tag already exists (a tag is never moved here);
+#      platform (amd64 digest = linux/amd64, arm64 digest = linux/arm64) and the
+#      attestation manifest that names its digest (what Buildx attaches for provenance and
+#      SBOM; the content of those documents is not read), nothing else;
+#   2. refuse when any target tag already exists, or when the registry cannot say
+#      (only "not found" counts as absent; a tag is never moved here);
 #   3. create all tags in ONE command;
 #   4. read them back: one digest for every tag, a list of exactly
 #      linux/amd64 and linux/arm64, one attestation manifest per platform.
@@ -45,16 +47,21 @@ source "$(dirname "${BASH_SOURCE[0]}")/image-shape.sh"
 
 prove() {
   local reason
-  reason="$(image_is_whole "$1" "$2" 1)" || fail "$reason"
+  reason="$(image_is_whole "$1" "$2")" || fail "$reason"
 }
 
 prove "${image}@${amd64}" "linux/amd64"
 prove "${image}@${arm64}" "linux/arm64"
 
+# Only a registry answer of "not found" counts as absent; any other error stops here.
 for tag in "${tags[@]}"; do
-  if docker buildx imagetools inspect "$tag" >/dev/null 2>&1; then
-    fail "tag $tag already exists; refusing to move it"
-  fi
+  state=0
+  image_state "$tag" || state=$?
+  case "$state" in
+    1) ;;
+    0) fail "tag $tag already exists; refusing to move it" ;;
+    *) fail "cannot tell whether tag $tag exists; refusing to write" ;;
+  esac
 done
 
 tag_args=()
@@ -76,5 +83,5 @@ for tag in "${tags[@]}"; do
   [[ -n "$first" ]] || first="$actual"
   [[ "$actual" == "$first" ]] || readback_failed "$tag points at $actual, not $first"
 done
-reason="$(image_is_whole "${image}@${first}" "linux/amd64,linux/arm64" 2)" || readback_failed "$reason"
+reason="$(image_is_whole "${image}@${first}" "linux/amd64,linux/arm64")" || readback_failed "$reason"
 echo "digest=${first}"
