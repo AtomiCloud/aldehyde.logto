@@ -23,6 +23,10 @@
 #   image                 gated multi-arch (amd64+arm64) publication of the
 #                         commit-specific tags plus a reported digest; the bare
 #                         upstream version moves only on explicit releases
+#   image-prebuild        starts with the gates: builds each platform's image once
+#                         on a machine of its own architecture and leaves its layers
+#                         in the build cache for the jobs below, which then only
+#                         load, test and publish them (the compile ran four times)
 
 name: Atomi product
 
@@ -122,19 +126,55 @@ jobs:
       - name: Run boot-seed integration harness (real Postgres)
         run: bash fork/harness/run.sh
 
+  # The one place where the image is compiled. It needs nothing, so it runs while the
+  # gates run. The layer cache has two sets of scopes: a pull request writes and reads
+  # `pr-<arch>` (and may also read the branch scopes below); only a push to the
+  # branch or a tag writes `buildkit` / `arm64`, which is the only cache a published
+  # image is built from. A pull request can never write into it.
+  image-prebuild:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+            branch_scope: buildkit
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            branch_scope: arm64
+    name: image-prebuild (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Build the ${{ matrix.arch }} image once and keep its layers (nothing is pushed or loaded)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          push: false
+          provenance: false
+          sbom: false
+          cache-from: |
+            type=gha,scope=${{ matrix.branch_scope }}
+            type=gha,scope=${{ github.event_name == 'pull_request' && format('pr-{0}', matrix.arch) || matrix.branch_scope }}
+          cache-to: type=gha,mode=max,scope=${{ github.event_name == 'pull_request' && format('pr-{0}', matrix.arch) || matrix.branch_scope }}
+
   product-image-sit:
-    needs: [patch-quality, boot-seed-integration]
+    needs: [patch-quality, boot-seed-integration, image-prebuild]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Setup Node and pnpm
-        uses: silverhand-io/actions-node-pnpm-run-steps@v5
-        with:
-          pnpm-version: ${{ env.PNPM_VERSION }}
-          node-version: ${{ env.NODE_VERSION }}
+      # Built BEFORE the node setup on purpose: `pnpm i` leaves node_modules/.bin files
+      # under packages/ (the .dockerignore only skips the top-level node_modules), so a
+      # context taken after it is not the context image-prebuild and image-build used:
+      # the copy layer differs and every later layer is built again.
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
-      - name: Build and load the exact amd64 product image
+      - name: Load the exact amd64 product image (its layers come from image-prebuild)
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -142,8 +182,14 @@ jobs:
           load: true
           push: false
           tags: aldehyde-product-sit:${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: |
+            type=gha,scope=buildkit
+            type=gha,scope=${{ github.event_name == 'pull_request' && 'pr-amd64' || 'buildkit' }}
+      - name: Setup Node and pnpm
+        uses: silverhand-io/actions-node-pnpm-run-steps@v5
+        with:
+          pnpm-version: ${{ env.PNPM_VERSION }}
+          node-version: ${{ env.NODE_VERSION }}
       - name: Run product-image startup, API, and OSS regression journeys
         run: bash fork/harness/image-sit.sh aldehyde-product-sit:${{ github.sha }}
       - name: No "Powered by Logto" on the sign-in and account pages (headless Chrome)
@@ -156,7 +202,8 @@ jobs:
   # If the probe ever stops seeing it, this job turns red, so a green
   # no-signature check can never be vacuous.
   no-signature-planted:
-    needs: patch-quality
+    # Starts with the gates (it used to wait for patch-quality). The publication still
+    # waits for it: image-build needs this job.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -246,6 +293,7 @@ jobs:
         product-image-sit,
         no-signature-planted,
         image-lookup,
+        image-prebuild,
       ]
     strategy:
       fail-fast: true
@@ -253,7 +301,7 @@ jobs:
         include:
           - arch: amd64
             runner: ubuntu-latest
-            # The amd64 layers are the ones product-image-sit just cached.
+            # The layers image-prebuild just built (the compile is not run again).
             cache_scope: buildkit
           - arch: arm64
             runner: ubuntu-24.04-arm
@@ -294,8 +342,10 @@ jobs:
           # a pull request publishes nothing, so they belong to the push build only.
           provenance: false
           sbom: false
-          cache-from: type=gha,scope=${{ matrix.cache_scope }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.cache_scope }}
+          # Read-only: the layers were built and written by image-prebuild.
+          cache-from: |
+            type=gha,scope=${{ matrix.cache_scope }}
+            type=gha,scope=${{ github.event_name == 'pull_request' && format('pr-{0}', matrix.arch) || matrix.cache_scope }}
       - name: Build the ${{ matrix.arch }} image and push it by digest (no tag)
         id: build-push
         if: github.event_name != 'pull_request'
@@ -307,8 +357,10 @@ jobs:
           provenance: true
           sbom: true
           outputs: type=image,name=${{ env.REGISTRY_IMAGE }},push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=${{ matrix.cache_scope }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.cache_scope }}
+          # Read-only: the layers were built and written by image-prebuild.
+          cache-from: |
+            type=gha,scope=${{ matrix.cache_scope }}
+            type=gha,scope=${{ github.event_name == 'pull_request' && format('pr-{0}', matrix.arch) || matrix.cache_scope }}
       - name: Start the ${{ matrix.arch }} image and list its files
         env:
           IMAGE_REF: ${{ github.event_name == 'pull_request' && format('aldehyde-image-{0}:{1}', matrix.arch, github.sha) || format('{0}@{1}', env.REGISTRY_IMAGE, steps.build-push.outputs.digest) }}
