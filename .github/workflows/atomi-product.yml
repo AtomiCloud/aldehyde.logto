@@ -7,7 +7,9 @@
 # multi-arch product image to the AtomiCloud registry.
 #
 # Gates:
-#   patch-quality        lint + type-aware build of both patched packages
+#   patch-quality        lint + type-aware build of both patched packages (three jobs side
+#                         by side: patch-quality-core, -pages and -console; this name is
+#                         their gate)
 #   boot-seed-integration real-Postgres harness: idempotency, mismatch rotation,
 #                         DR self-heal, Management API resource/scope/role, and
 #                         the named-secret canary (fork/harness/run.sh)
@@ -47,7 +49,10 @@ env:
   PNPM_VERSION: "12"
 
 jobs:
-  patch-quality:
+  # patch-quality is three jobs that run side by side (it was one job of about 5 minutes);
+  # the job called patch-quality at the end is their gate, so the name and every `needs` stay.
+  # The core part: lint, type-check and the jest suites of the patched package.
+  patch-quality-core:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -76,6 +81,17 @@ jobs:
         run: |
           pnpm --filter @logto/schemas exec eslint src/types/loading-screen.ts src/types/loading-screen.test.ts src/types/ssr.ts
           pnpm --filter @logto/schemas exec vitest run src/types/loading-screen.test.ts
+
+  # The page-only patch and the branded loaders (experience and account).
+  patch-quality-pages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Node and pnpm
+        uses: silverhand-io/actions-node-pnpm-run-steps@v5
+        with:
+          pnpm-version: ${{ env.PNPM_VERSION }}
+          node-version: ${{ env.NODE_VERSION }}
       - name: Build the page-only patch's dependencies
         run: pnpm --filter "@logto/experience^..." --filter "@logto/account^..." build
       - name: Lint and type-check the page-only patch
@@ -101,6 +117,17 @@ jobs:
             src/components/Button/SocialLinkButton.test.tsx src/components/Button/PasskeySignInButton/index.test.tsx \
             src/containers/VerificationCode/index.test.tsx src/pages/SocialLanding/index.test.tsx \
             src/pages/Continue/ExtraProfileForm/sad-path.test.tsx
+
+  # The Admin Console loading screen section.
+  patch-quality-console:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Node and pnpm
+        uses: silverhand-io/actions-node-pnpm-run-steps@v5
+        with:
+          pnpm-version: ${{ env.PNPM_VERSION }}
+          node-version: ${{ env.NODE_VERSION }}
       - name: Admin Console loading screen section
         run: |
           pnpm --filter "@logto/console^..." build
@@ -111,6 +138,21 @@ jobs:
           pnpm --filter @logto/console exec stylelint "src/pages/ApplicationDetails/ApplicationDetailsContent/LoadingScreen/*.scss"
           pnpm --filter @logto/console exec tsc --noEmit
           pnpm --filter @logto/console exec jest --runInBand src/pages/ApplicationDetails/ApplicationDetailsContent/LoadingScreen
+
+  patch-quality:
+    # Gate of the three parts above. Without `always()` a failed part would skip it, and a
+    # skipped job counts as passed where a check is required.
+    if: ${{ always() }}
+    needs: [patch-quality-core, patch-quality-pages, patch-quality-console]
+    runs-on: ubuntu-latest
+    steps:
+      - name: All three parts of patch-quality passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          set -euo pipefail
+          echo "results: $RESULTS"
+          for r in $RESULTS; do [ "$r" = success ] || { echo "a part did not succeed: $r" >&2; exit 1; }; done
 
   boot-seed-integration:
     runs-on: ubuntu-latest
