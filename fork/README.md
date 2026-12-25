@@ -468,6 +468,21 @@ attestations), refuses a tag that already exists, creates all tags in one comman
 failed build half leaves no tag behind. Pull requests build and load both images and push nothing (without
 attestations, which the docker exporter cannot load). The check counts attestation manifests that name their platform image; it does not read the provenance or SBOM documents.
 
+The image is compiled once per platform, by `image-prebuild`, which starts together with the first
+gates (it needs nothing). It leaves the layers in the GitHub Actions build cache; `product-image-sit`
+and `image-build` read them and only load, test and publish, so the compile does not run again. The
+cache has two sets of scopes: a pull request writes and reads `pr-amd64` / `pr-arm64`; only a push to
+the branch or to a release tag writes `buildkit` / `arm64`, the scopes a published image is built
+from, and a pull request never writes them. The scope names alone are not the wall (a pull request can
+edit its own workflow): GitHub keeps a cache written by a pull request on that pull request's merge ref, which
+the branch and the tags cannot read. A release tag cannot read the cache of the branch either (only the
+default branch's), so a tag run compiles once. Every cache read is optional: with no cache (evicted or a
+first run) the jobs build from the sources and give an image from the same sources (not byte for byte:
+pnpm and apk are not pinned), and then the tested and the published image are two separate compiles. `product-image-sit` builds
+before its node setup because `pnpm i` leaves `node_modules/.bin` files under `packages/` that the
+`.dockerignore` (top-level `node_modules` only) does not skip; a context taken after it would not
+match the one of the other jobs.
+
 Publication is serialized per commit. If either commit-specific tag already
 exists, its digest is reused without rebuilding or replacing that tag; a missing
 alias is restored from the existing digest (`fork/harness/image-promote.sh`). An existing image is reused only when it is a whole index of exactly linux/amd64 and
