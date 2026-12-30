@@ -41,6 +41,7 @@ import {
   mockUserWithMfaVerifications,
 } from '#src/__mocks__/user.js';
 import RequestError from '#src/errors/RequestError/index.js';
+import { buildProviderAlreadyLinkedError } from '#src/errors/RequestError/provider-already-linked.js';
 import {
   type ActionResultValidation,
   resolveActionResultValidation,
@@ -215,6 +216,7 @@ const createSignInInteraction = ({
     findUserByUsername: jest.fn().mockResolvedValue(user),
     findUserByEmail: jest.fn().mockResolvedValue(user),
     updateUserById: jest.fn().mockResolvedValue(user),
+    updateUserWithNewSocialIdentity: jest.fn().mockResolvedValue(user),
   };
   const runActionHandler = jest.fn(
     async (_input: { event: unknown; key: LogtoActionKey }): Promise<unknown> => undefined
@@ -435,6 +437,7 @@ describe('ExperienceInteraction class', () => {
         await experienceInteraction.submit();
 
         expect(signInUserQueries.updateUserById).toHaveBeenCalled();
+        expect(signInUserQueries.updateUserWithNewSocialIdentity).not.toHaveBeenCalled();
       });
 
       it('refuses a sign-in that would link a social identity to the test account', async () => {
@@ -448,6 +451,39 @@ describe('ExperienceInteraction class', () => {
           status: 403,
         });
         expect(signInUserQueries.updateUserById).not.toHaveBeenCalled();
+        expect(signInUserQueries.updateUserWithNewSocialIdentity).not.toHaveBeenCalled();
+      });
+
+      it('writes a new social identity only through the update that checks it under the lock', async () => {
+        const { experienceInteraction, signInUserQueries, provider } = createSignInInteraction();
+        experienceInteraction.profile.unsafeSet(attackerGoogle);
+
+        await experienceInteraction.submit();
+
+        expect(signInUserQueries.updateUserById).not.toHaveBeenCalled();
+        expect(signInUserQueries.updateUserWithNewSocialIdentity).toHaveBeenCalledWith(
+          mockUser.id,
+          { google: { userId: 'attacker', details: { id: 'attacker' } } },
+          expect.objectContaining({ lastSignInAt: expect.any(Number) as number })
+        );
+        expect(
+          jest.mocked(signInUserQueries.updateUserWithNewSocialIdentity).mock.calls[0]?.[2]
+        ).not.toHaveProperty('identities');
+        expect(provider.interactionResult).toHaveBeenCalled();
+      });
+
+      it('signs nobody in when that update refuses', async () => {
+        const { experienceInteraction, signInUserQueries, provider } = createSignInInteraction();
+        experienceInteraction.profile.unsafeSet(attackerGoogle);
+        signInUserQueries.updateUserWithNewSocialIdentity.mockRejectedValueOnce(
+          buildProviderAlreadyLinkedError('google')
+        );
+
+        await expect(experienceInteraction.submit()).rejects.toMatchObject({
+          code: 'user.social_provider_already_linked',
+          status: 422,
+        });
+        expect(provider.interactionResult).not.toHaveBeenCalled();
       });
 
       it.each([
@@ -478,7 +514,7 @@ describe('ExperienceInteraction class', () => {
 
         await experienceInteraction.submit();
 
-        expect(signInUserQueries.updateUserById).toHaveBeenCalled();
+        expect(signInUserQueries.updateUserWithNewSocialIdentity).toHaveBeenCalled();
       });
     });
 

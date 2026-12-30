@@ -13,6 +13,7 @@ import {
 } from '@logto/schemas';
 
 import RequestError from '#src/errors/RequestError/index.js';
+import { buildProviderAlreadyLinkedError } from '#src/errors/RequestError/provider-already-linked.js';
 import { resolveSignUpCustomProfileFields } from '#src/libraries/custom-profile-fields/utils.js';
 import type Queries from '#src/tenants/Queries.js';
 import assertThat from '#src/utils/assert-that.js';
@@ -150,10 +151,7 @@ export class ProfileValidator {
     if (socialIdentity) {
       assertThat(
         !user.identities[socialIdentity.target],
-        new RequestError({
-          code: 'user.social_provider_already_linked',
-          status: 422,
-        })
+        buildProviderAlreadyLinkedError(socialIdentity.target)
       );
     }
   }

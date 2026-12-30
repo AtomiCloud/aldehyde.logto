@@ -3,6 +3,7 @@ import { consoleUserPreferenceKey } from '@logto/schemas';
 import { mockSignInExperience } from '#src/__mocks__/sign-in-experience.js';
 import { mockUser } from '#src/__mocks__/user.js';
 import RequestError from '#src/errors/RequestError/index.js';
+import { buildProviderAlreadyLinkedError } from '#src/errors/RequestError/provider-already-linked.js';
 import { MockQueries } from '#src/test-utils/tenant.js';
 
 import { ProfileValidator } from './profile-validator.js';
@@ -35,9 +36,7 @@ describe('ProfileValidator', () => {
 
       expect(() => {
         profileValidator.guardProfileNotExistInCurrentUserAccount(user, { socialIdentity });
-      }).toThrow(
-        new RequestError({ code: 'user.social_provider_already_linked', status: 422 }).message
-      );
+      }).toThrow(buildProviderAlreadyLinkedError('google').message);
     });
 
     it('should accept a social identity for an unlinked provider', () => {

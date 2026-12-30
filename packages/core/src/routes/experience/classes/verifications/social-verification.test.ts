@@ -5,6 +5,7 @@ import { createMockUtils } from '@logto/shared/esm';
 import { mockConnector } from '#src/__mocks__/connector.js';
 import { mockUser } from '#src/__mocks__/user.js';
 import RequestError from '#src/errors/RequestError/index.js';
+import { buildProviderAlreadyLinkedError } from '#src/errors/RequestError/provider-already-linked.js';
 import type { WithLogContext } from '#src/middleware/koa-audit-log.js';
 import type TenantContext from '#src/tenants/TenantContext.js';
 import createMockContext from '#src/test-utils/jest-koa-mocks/create-mock-context.js';
@@ -475,7 +476,7 @@ describe('SocialVerification', () => {
         { ...mockUser, identities: { google: { userId: 'social-account-a' } } },
       ]);
       const verification = createVerifiedSocialVerification();
-      const error = new RequestError({ code: 'user.social_provider_already_linked', status: 422 });
+      const error = buildProviderAlreadyLinkedError('google');
 
       await expect(verification.identifyUser()).rejects.toMatchError(error);
       await expect(verification.identifyRelatedUser()).rejects.toMatchError(error);

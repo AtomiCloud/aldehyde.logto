@@ -10,6 +10,7 @@ import {
 import { createMockUtils, pickDefault } from '@logto/shared/esm';
 import type { Provider } from 'oidc-provider';
 
+import { buildProviderAlreadyLinkedError } from '#src/errors/RequestError/provider-already-linked.js';
 import { type InsertUserResult } from '#src/libraries/user.js';
 import { createMockLogContext } from '#src/test-utils/koa-audit-log.js';
 import { MockTenant } from '#src/test-utils/tenant.js';
@@ -54,6 +55,11 @@ const userQueries = {
     mfaVerifications: [],
   }),
   updateUserById: jest.fn(async (id: string, user: Partial<User>) => user as User),
+  updateUserWithNewSocialIdentity: jest.fn(
+    async (id: string, identities: User['identities'], user: Partial<User>) =>
+      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- a part of a user, as above
+      ({ ...user, identities }) as User
+  ),
   hasActiveUsers: jest.fn().mockResolvedValue(true),
   hasUserWithEmail: jest.fn().mockResolvedValue(false),
   hasUserWithNormalizedPhone: jest.fn().mockResolvedValue(false),
@@ -382,24 +388,59 @@ describe('submit action', () => {
     expect(encryptUserPassword).toBeCalledWith('password');
     expect(getLogtoConnectorById).toBeCalledWith('logto');
 
+    const identities = {
+      logto: { userId: userInfo.id, details: userInfo },
+      google: { userId: 'googleId', details: {} },
+    };
     const updateProfile = {
       passwordEncrypted: 'passwordEncrypted',
       passwordEncryptionMethod: 'plain',
-      identities: {
-        logto: { userId: userInfo.id, details: userInfo },
-        google: { userId: 'googleId', details: {} },
-      },
       lastSignInAt: now,
     };
 
-    expect(updateUserById).toBeCalledWith('foo', updateProfile);
+    expect(updateUserById).not.toHaveBeenCalled();
+    expect(userQueries.updateUserWithNewSocialIdentity).toBeCalledWith(
+      'foo',
+      identities,
+      updateProfile
+    );
     expect(assignInteractionResults).toBeCalledWith(ctx, tenant.provider, {
       login: { accountId: 'foo' },
     });
     expect(ctx.appendDataHookContext).toBeCalledWith('User.Data.Updated', {
-      user: updateProfile,
+      user: { ...updateProfile, identities },
     });
   });
+
+  it('signs nobody in when the account has another login of that provider', async () => {
+    getLogtoConnectorById.mockResolvedValueOnce({
+      metadata: { target: 'google' },
+      dbEntry: { syncProfile: false },
+    });
+    userQueries.updateUserWithNewSocialIdentity.mockRejectedValueOnce(
+      buildProviderAlreadyLinkedError('google')
+    );
+
+    await expect(
+      submitInteraction(
+        {
+          event: InteractionEvent.SignIn,
+          accountId: 'foo',
+          profile: { connectorId: 'logto' },
+          identifiers,
+        },
+        ctx,
+        tenant
+      )
+    ).rejects.toMatchObject({ code: 'user.social_provider_already_linked', status: 422 });
+    expect(updateUserById).not.toHaveBeenCalled();
+    expect(assignInteractionResults).not.toHaveBeenCalled();
+  });
+
+  const newIdentities = {
+    logto: { userId: userInfo.id, details: userInfo },
+    google: { userId: 'googleId', details: {} },
+  };
 
   it('sign-in with mfaSkipped', async () => {
     getLogtoConnectorById.mockResolvedValueOnce({
@@ -416,13 +457,9 @@ describe('submit action', () => {
 
     await submitInteraction(interaction, ctx, tenant);
 
-    expect(updateUserById).toBeCalledWith('foo', {
+    expect(userQueries.updateUserWithNewSocialIdentity).toBeCalledWith('foo', newIdentities, {
       passwordEncrypted: 'passwordEncrypted',
       passwordEncryptionMethod: 'plain',
-      identities: {
-        logto: { userId: userInfo.id, details: userInfo },
-        google: { userId: 'googleId', details: {} },
-      },
       lastSignInAt: now,
       logtoConfig: {
         [userMfaDataKey]: {
@@ -452,13 +489,9 @@ describe('submit action', () => {
 
     await submitInteraction(interaction, ctx, tenant);
 
-    expect(updateUserById).toBeCalledWith('foo', {
+    expect(userQueries.updateUserWithNewSocialIdentity).toBeCalledWith('foo', newIdentities, {
       passwordEncrypted: 'passwordEncrypted',
       passwordEncryptionMethod: 'plain',
-      identities: {
-        logto: { userId: userInfo.id, details: userInfo },
-        google: { userId: 'googleId', details: {} },
-      },
       lastSignInAt: now,
       logtoConfig: {
         [userMfaDataKey]: {

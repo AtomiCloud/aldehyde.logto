@@ -3,9 +3,24 @@
 > Independent fork; not affiliated with or endorsed by Silverhand Inc. / Logto.
 
 This repository is a **pinned, CI-tested fork** of upstream
-[logto-io/logto](https://github.com/logto-io/logto) carrying exactly **six
+[logto-io/logto](https://github.com/logto-io/logto) carrying exactly **seven
 functional patches** on top of a tracked upstream tag. Everything else in the tree
 is upstream, unmodified, so an upstream merge stays cheap.
+
+## Functional patch 7: the first linked social account stays
+
+An account keeps the login of a provider (say Google) that was linked to it first. Another account of
+the same provider with the same verified email is answered with 422
+`user.social_provider_already_linked`, and nothing of that sign-in is written.
+
+- The rule is checked where the link is written, under the lock of the user's row, in the experience
+  and the interaction API alike: [`queries/user.ts`](../packages/core/src/queries/user.ts),
+  `updateUserWithNewSocialIdentity`.
+- The words name the provider and the way that works (English and Simplified Chinese).
+- A first link, the linked account itself and the email code work as before. The Account API
+  (`PUT /my-account/identities`) and the Management API replace a link on purpose and are unchanged.
+- Tests: core unit tests; `fork/harness/one-identity.sh` with a real Postgres;
+  `fork/harness/account-linking/prove.sh` with a real browser and a stand-in for Google.
 
 ## Functional patch 6: Google connector accepts a list of client IDs
 

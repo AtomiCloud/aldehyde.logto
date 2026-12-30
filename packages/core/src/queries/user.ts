@@ -1,5 +1,5 @@
 /* eslint-disable max-lines */
-import type { User, CreateUser } from '@logto/schemas';
+import type { User, CreateUser, Identities } from '@logto/schemas';
 import { MfaFactor, Users, UserSsoIdentities } from '@logto/schemas';
 import { PhoneNumberParser } from '@logto/shared';
 import { cond, conditionalArray, type Nullable, pick } from '@silverhand/essentials';
@@ -7,7 +7,9 @@ import type { CommonQueryMethods } from '@silverhand/slonik';
 import { sql } from '@silverhand/slonik';
 
 import { buildUpdateWhereWithPool } from '#src/database/update-where.js';
+import { buildProviderAlreadyLinkedError } from '#src/errors/RequestError/provider-already-linked.js';
 import { DeletionError } from '#src/errors/SlonikError/index.js';
+import assertThat from '#src/utils/assert-that.js';
 import type { Search } from '#src/utils/search.js';
 import { buildConditionsFromSearch } from '#src/utils/search.js';
 import type { OmitAutoSetFields } from '#src/utils/sql.js';
@@ -17,6 +19,34 @@ import { validatePhoneNumber } from '#src/utils/user.js';
 import { buildInsertIntoWithPool } from '../database/insert-into.js';
 
 const { table, fields } = convertToIdentifiers(Users);
+
+/** The update of one user by id, on the pool or inside a transaction. */
+const createUserUpdate = (pool: CommonQueryMethods) => {
+  const updateUser = buildUpdateWhereWithPool(pool)(Users, true);
+
+  return async (
+    id: string,
+    set: Partial<OmitAutoSetFields<CreateUser>>,
+    jsonbMode: 'replace' | 'merge' = 'merge'
+  ) => {
+    if (set.primaryPhone) {
+      validatePhoneNumber(set.primaryPhone);
+    }
+
+    return updateUser({
+      set: {
+        ...set,
+        ...cond(
+          set.primaryPhone && {
+            primaryPhone: new PhoneNumberParser(set.primaryPhone).internationalNumber,
+          }
+        ),
+      },
+      where: { id },
+      jsonbMode,
+    });
+  };
+};
 
 /**
  * The conditions that connected with `and` operator for finding users. It supports the
@@ -429,30 +459,34 @@ export const createUserQueries = (pool: CommonQueryMethods) => {
       limit 1
     `);
 
-  const updateUser = buildUpdateWhereWithPool(pool)(Users, true);
+  const updateUserById = createUserUpdate(pool);
 
-  const updateUserById = async (
+  /**
+   * AtomiCloud fork: update the user of a sign-in that links a social identity. The identity of a
+   * provider that was linked first stays: the row is locked and read here, and another identity of
+   * the same provider gets the same 422 as the check before the submission; nothing is written.
+   */
+  const updateUserWithNewSocialIdentity = async (
     id: string,
-    set: Partial<OmitAutoSetFields<CreateUser>>,
-    jsonbMode: 'replace' | 'merge' = 'merge'
-  ) => {
-    if (set.primaryPhone) {
-      validatePhoneNumber(set.primaryPhone);
-    }
+    newIdentities: Identities,
+    set: Partial<Omit<OmitAutoSetFields<CreateUser>, 'identities'>>
+  ) =>
+    pool.transaction(async (transaction) => {
+      const current = await transaction.one<Pick<User, 'identities'>>(sql`
+        select ${fields.identities}
+        from ${table}
+        where ${fields.id} = ${id}
+        for update
+      `);
 
-    return updateUser({
-      set: {
-        ...set,
-        ...cond(
-          set.primaryPhone && {
-            primaryPhone: new PhoneNumberParser(set.primaryPhone).internationalNumber,
-          }
-        ),
-      },
-      where: { id },
-      jsonbMode,
+      for (const [target, { userId }] of Object.entries(newIdentities)) {
+        const linked = current.identities[target];
+
+        assertThat(!linked || linked.userId === userId, buildProviderAlreadyLinkedError(target));
+      }
+
+      return createUserUpdate(transaction)(id, { ...set, identities: newIdentities });
     });
-  };
 
   const updateUserTotpMfaVerificationLastUsed = async (
     id: string,
@@ -572,6 +606,7 @@ export const createUserQueries = (pool: CommonQueryMethods) => {
     findUsers,
     findUsersByIds,
     updateUserById,
+    updateUserWithNewSocialIdentity,
     updateUserTotpMfaVerificationLastUsed,
     insertUser,
     deleteUserById,

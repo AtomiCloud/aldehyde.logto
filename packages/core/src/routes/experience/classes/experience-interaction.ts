@@ -1237,7 +1237,7 @@ export default class ExperienceInteraction {
     );
 
     // Update user profile
-    const updatedUser = await userQueries.updateUserById(user.id, {
+    const update = {
       ...rest,
       ...conditional(
         passwordEncrypted &&
@@ -1246,14 +1246,6 @@ export default class ExperienceInteraction {
             passwordEncrypted,
             passwordEncryptionMethod,
           })
-      ),
-      ...conditional(
-        socialIdentity && {
-          identities: {
-            ...user.identities,
-            ...toUserSocialIdentityData(socialIdentity),
-          },
-        }
       ),
       ...conditional(
         mfaVerifications.length > 0 && {
@@ -1268,7 +1260,15 @@ export default class ExperienceInteraction {
         ),
       },
       lastSignInAt: Date.now(),
-    });
+    };
+    // AtomiCloud fork: a link is checked once more under the lock of the user's row (queries/user.ts)
+    const updatedUser = await (socialIdentity
+      ? userQueries.updateUserWithNewSocialIdentity(
+          user.id,
+          toUserSocialIdentityData(socialIdentity),
+          update
+        )
+      : userQueries.updateUserById(user.id, update));
 
     // Sync SSO identity
     if (syncedEnterpriseSsoIdentity) {
