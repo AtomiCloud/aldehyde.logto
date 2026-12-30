@@ -130,7 +130,7 @@ describe('automatic account linking', () => {
       socialEmail: user.primaryEmail!,
     });
 
-    await experience.waitForToast(/already linked/i);
+    await experience.waitForToast(/already connected to another/i);
     experience.toBeAt('sign-in');
     await experience.page.close();
 

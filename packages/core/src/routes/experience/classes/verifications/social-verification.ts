@@ -25,6 +25,7 @@ import { generateStandardId } from '@logto/shared';
 import { conditional } from '@silverhand/essentials';
 
 import RequestError from '#src/errors/RequestError/index.js';
+import { buildProviderAlreadyLinkedError } from '#src/errors/RequestError/provider-already-linked.js';
 import { assertTrustedSiweRedirectUri } from '#src/libraries/verification-helpers/siwe.js';
 import {
   createSocialAuthorizationUrl,
@@ -369,10 +370,7 @@ export class SocialVerification implements IdentifierVerificationRecord<Verifica
 
     const [, user] = relatedUser;
 
-    assertThat(
-      !user.identities[target],
-      new RequestError({ code: 'user.social_provider_already_linked', status: 422 })
-    );
+    assertThat(!user.identities[target], buildProviderAlreadyLinkedError(target));
 
     return relatedUser;
   }

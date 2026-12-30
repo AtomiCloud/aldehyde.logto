@@ -224,7 +224,7 @@ async function handleSubmitSignIn(
   log?: LogEntry
 ) {
   const { provider, queries } = tenantContext;
-  const { findUserById, updateUserById } = queries.users;
+  const { findUserById, updateUserById, updateUserWithNewSocialIdentity } = queries.users;
 
   const { accountId } = interaction;
   log?.append({ userId: accountId });
@@ -240,8 +240,9 @@ async function handleSubmitSignIn(
     hasUpdatedProfile(updateUserProfile) || mfaVerifications.length > 0
   );
 
-  const updatedUser = await updateUserById(accountId, {
-    ...updateUserProfile,
+  const { identities, ...profile } = updateUserProfile;
+  const update = {
+    ...profile,
     ...conditional(
       mfaVerifications.length > 0 && {
         mfaVerifications: [...user.mfaVerifications, ...mfaVerifications],
@@ -260,7 +261,11 @@ async function handleSubmitSignIn(
         },
       }
     ),
-  });
+  };
+  // AtomiCloud fork: a link is checked under the lock of the user's row (queries/user.ts)
+  const updatedUser = await (identities
+    ? updateUserWithNewSocialIdentity(accountId, identities, update)
+    : updateUserById(accountId, update));
 
   await assignInteractionResults(ctx, provider, { login: { accountId } });
 
