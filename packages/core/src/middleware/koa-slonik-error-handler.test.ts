@@ -144,6 +144,20 @@ describe('koaSlonikErrorHandler middleware', () => {
     );
   });
 
+  it.each([
+    [
+      'users__identities_google_user_id',
+      { code: 'user.account_link_refused', status: 422, provider: 'Google' },
+    ],
+    ['custom_profile_fields__name', { code: 'custom_profile_fields.name_exists', status: 422 }],
+  ] as const)('should map %s to its own answer', async (constraint, answer) => {
+    next.mockRejectedValueOnce(
+      new UniqueIntegrityConstraintViolationError(new Error(' '), constraint)
+    );
+
+    await expect(koaSlonikErrorHandler()(ctx, next)).rejects.toMatchError(new RequestError(answer));
+  });
+
   it('UniqueIntegrityConstraintViolationError for protected application host', async () => {
     const error = new UniqueIntegrityConstraintViolationError(
       new Error(' '),

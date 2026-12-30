@@ -1,0 +1,336 @@
+import { useLogto } from '@logto/react';
+import { accountCenterSocialStatePrefix, ConnectorPlatform } from '@logto/schemas';
+import { fireEvent, waitFor } from '@testing-library/react';
+import { HTTPError, TimeoutError, type NormalizedOptions } from 'ky';
+import { type ReactNode } from 'react';
+
+import { Main } from '@ac/App';
+import type { PageContextType } from '@ac/Providers/PageContextProvider/PageContext';
+import renderWithPageContext, {
+  mockSignInExperienceSettings,
+  mockUserInfo,
+} from '@ac/__mocks__/RenderWithPageContext';
+import {
+  createSocialVerification,
+  linkSocialIdentity,
+  verifySocialVerification,
+} from '@ac/apis/social';
+import { sendEmailVerificationCode, verifyEmailVerificationCode } from '@ac/apis/verification';
+import { handleAccountCenterRoute } from '@ac/utils/account-center-route';
+import { accountStorage, sessionStorage as accountSession } from '@ac/utils/session-storage';
+
+jest.mock('@logto/react', () => ({
+  __esModule: true,
+  Prompt: { None: 'none', Login: 'login' },
+  ReservedScope: {},
+  UserScope: {},
+  LogtoProvider: ({ children }: { readonly children: ReactNode }) => children,
+  useLogto: jest.fn(),
+  useHandleSignInCallback: jest.fn(() => ({ error: undefined })),
+}));
+jest.mock('@ac/apis/social', () => ({
+  createSocialVerification: jest.fn(),
+  linkSocialIdentity: jest.fn(),
+  verifySocialVerification: jest.fn(),
+}));
+jest.mock('@ac/apis/verification', () => ({
+  sendEmailVerificationCode: jest.fn(),
+  verifyEmailVerificationCode: jest.fn(),
+}));
+jest.mock('@ac/components/GlobalLoading', () => () => <div>Global loading</div>);
+
+const returnUrl = 'https://app.example.test/profile';
+const email = 'somebody@example.test';
+const signIn = jest.fn();
+const replace = jest.fn();
+const assign = jest.fn();
+const expiresAt = new Date(Date.now() + 600_000).toISOString();
+
+const buildError = (status: number, code: string, message = code) =>
+  new HTTPError(
+    { status, json: async () => ({ code, message }) } as unknown as Response,
+
+    {} as Request,
+
+    {} as NormalizedOptions
+  );
+
+const open = (path: string, pageContext: Partial<PageContextType> = {}, isAuthenticated = true) => {
+  const [pathname = '', search = ''] = path.split('?');
+  // eslint-disable-next-line @silverhand/fp/no-mutating-methods
+  Object.defineProperty(window, 'location', {
+    configurable: true,
+    value: {
+      pathname: `/account${pathname}`,
+      search: search && `?${search}`,
+      origin: 'https://auth.example.test',
+      assign,
+      replace,
+    },
+  });
+  jest.mocked(useLogto).mockReturnValue({
+    isAuthenticated,
+    isLoading: false,
+    signIn,
+    getAccessToken: async () => 'token',
+  } as unknown as ReturnType<typeof useLogto>);
+
+  return renderWithPageContext(
+    <Main />,
+    { initialEntries: [path || '/'] },
+    {
+      pageContext: {
+        experienceSettings: {
+          ...mockSignInExperienceSettings,
+          socialConnectors: ['google', 'github'].map((target) => ({
+            id: `${target}-id`,
+            target,
+            platform: ConnectorPlatform.Universal,
+            name: { en: target },
+            logo: '',
+            logoDark: null,
+          })),
+        },
+        userInfo: { ...mockUserInfo, primaryEmail: email, identities: {} },
+        ...pageContext,
+      },
+    }
+  );
+};
+
+describe('the account center with ACCOUNT_LINK_ONLY', () => {
+  const placeholder: unknown = Reflect.get(window, 'logtoSsr');
+
+  beforeAll(() => {
+    // Every browser has it, the one of the tests does not
+    // eslint-disable-next-line @silverhand/fp/no-mutating-methods
+    Object.defineProperty(globalThis, 'crypto', {
+      configurable: true,
+      value: { ...globalThis.crypto, randomUUID: () => '00000000-0000-0000-0000-000000000000' },
+    });
+  });
+
+  beforeEach(() => {
+    Reflect.set(window, 'logtoSsr', {
+      accountLink: { target: 'google', returnUrl },
+      signInExperience: {},
+    });
+  });
+
+  afterEach(() => {
+    jest.clearAllMocks();
+    window.sessionStorage.clear();
+    Reflect.set(window, 'logtoSsr', placeholder);
+  });
+
+  it.each([
+    '',
+    '/security',
+    '/profile',
+    '/sessions',
+    '/email',
+    '/password',
+    '/passkey/add',
+    '/social/success',
+    '/social/github-id',
+    '/social/google-id/remove',
+    '/social/google-id/change',
+  ])('has nothing at %s', (path) => {
+    const { queryByText } = open(path);
+
+    expect(queryByText('account_center.home.title')).not.toBeNull();
+    expect(signIn).not.toHaveBeenCalled();
+  });
+
+  it('asks for a sign-in only for the page of the act', () => {
+    open('/security', { userInfo: undefined }, false);
+    expect(signIn).not.toHaveBeenCalled();
+    open('/social/google-id', { userInfo: undefined }, false);
+    expect(signIn).toHaveBeenCalledTimes(1);
+  });
+
+  it('has nothing for a user whom the server refuses, and does not sign in again and again', () => {
+    const { queryByText } = open('/social/google-id', {
+      userInfo: undefined,
+      userInfoError: buildError(403, 'auth.forbidden'),
+    });
+
+    expect(queryByText('account_center.home.title')).not.toBeNull();
+    expect(signIn).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, Error]>([
+    ['an error of the server', buildError(500, 'entity.unknown')],
+    ['a network that is away', new TypeError('Failed to fetch')],
+
+    ['no answer in time', new TimeoutError({} as Request)],
+  ])('shows an error and the way back after %s, and does not load for ever', (_, userInfoError) => {
+    const { queryByText, getByRole } = open('/social/google-id', {
+      userInfo: undefined,
+      userInfoError,
+    });
+
+    expect(queryByText('error.something_went_wrong')).not.toBeNull();
+    // It would fail once more after a sign-in, and so on
+    expect(signIn).not.toHaveBeenCalled();
+    fireEvent.click(getByRole('button', { name: 'action.back' }));
+    expect(replace).toHaveBeenCalledWith(returnUrl);
+  });
+
+  it.each<[string, Error]>([
+    ['the server does not take the token', buildError(401, 'auth.unauthorized')],
+    ['there is no token any more', new Error('Session expired')],
+  ])('signs in once more when %s', (_, userInfoError) => {
+    open('/social/google-id', { userInfo: undefined, userInfoError });
+    expect(signIn).toHaveBeenCalledTimes(1);
+  });
+
+  it('says it to a user without an email, and shows no button', () => {
+    const { queryByText, queryByRole } = open('/social/google-id', {
+      userInfo: { ...mockUserInfo, primaryEmail: null, identities: {} },
+    });
+
+    expect(queryByText('account_center.connect.no_email')).not.toBeNull();
+    expect(queryByRole('button')).toBeNull();
+  });
+
+  it('leaves at once when the user is connected', () => {
+    open('/social/google-id', {
+      userInfo: { ...mockUserInfo, primaryEmail: email, identities: { google: { userId: 'x' } } },
+    });
+    expect(replace).toHaveBeenCalledWith(returnUrl);
+  });
+
+  it('never takes the address to return to from the URL', () => {
+    open('/social/google-id?redirect=https%3A%2F%2Felsewhere.example.test');
+    handleAccountCenterRoute();
+    expect(accountSession.getPendingReturn()).toBeUndefined();
+  });
+
+  it('sends a code to the present email, checks it, and only then goes to the provider', async () => {
+    jest
+      .mocked(sendEmailVerificationCode)
+      .mockResolvedValue({ verificationRecordId: 'code-record', expiresAt });
+    jest
+      .mocked(verifyEmailVerificationCode)
+      .mockResolvedValue({ verificationRecordId: 'code-record' });
+    jest.mocked(createSocialVerification).mockResolvedValue({
+      verificationRecordId: 'social-record',
+      authorizationUri: 'https://provider.example.test',
+      expiresAt,
+    });
+    const { getByRole, findAllByRole } = open('/social/google-id');
+    expect(sendEmailVerificationCode).not.toHaveBeenCalled();
+
+    fireEvent.click(getByRole('button', { name: 'account_center.code_verification.send' }));
+    const [first] = await findAllByRole('spinbutton');
+    expect(sendEmailVerificationCode).toHaveBeenCalledWith('token', email);
+    expect(createSocialVerification).not.toHaveBeenCalled();
+    fireEvent.paste(first!, { clipboardData: { getData: () => '123123' } });
+
+    await waitFor(() => {
+      expect(assign).toHaveBeenCalledWith('https://provider.example.test');
+    });
+    expect(verifyEmailVerificationCode).toHaveBeenCalledWith('token', {
+      verificationRecordId: 'code-record',
+      code: '123123',
+      email,
+    });
+    const [[, payload] = []] = jest.mocked(createSocialVerification).mock.calls;
+    expect(payload).toEqual({
+      connectorId: 'google-id',
+      state: expect.stringContaining(accountCenterSocialStatePrefix) as string,
+      redirectUri: 'https://auth.example.test/callback/google-id',
+    });
+    expect(accountStorage.socialFlow.get('google-id')).toMatchObject({
+      status: 'pending',
+      verificationRecordId: 'social-record',
+      state: payload?.state,
+    });
+  });
+
+  describe('the way back', () => {
+    const path = '/callback/social/google-id';
+
+    beforeEach(() => {
+      accountStorage.socialFlow.setPending('google-id', {
+        verificationRecordId: 'social-record',
+        expiresAt,
+        state: 'state-1',
+        mode: 'add',
+      });
+    });
+
+    it('links and leaves', async () => {
+      open(`${path}?state=state-1&code=code-1&credential=x`);
+
+      await waitFor(() => {
+        expect(replace).toHaveBeenCalledWith(returnUrl);
+      });
+      expect(verifySocialVerification).toHaveBeenCalledWith('token', {
+        verificationRecordId: 'social-record',
+        connectorData: {
+          code: 'code-1',
+          state: 'state-1',
+          redirectUri: 'https://auth.example.test/callback/google-id',
+        },
+      });
+      expect(linkSocialIdentity).toHaveBeenCalledWith('token', 'social-record');
+    });
+
+    it('leaves without a word after a cancel', () => {
+      open(`${path}?state=state-1&error=access_denied`);
+      expect(replace).toHaveBeenCalledWith(returnUrl);
+      expect(verifySocialVerification).not.toHaveBeenCalled();
+    });
+
+    it('stops at another state', () => {
+      const { queryByText } = open(`${path}?state=state-2&code=code-1`);
+      expect(queryByText('error.invalid_connector_auth')).not.toBeNull();
+      expect(verifySocialVerification).not.toHaveBeenCalled();
+      expect(replace).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, unknown]>([
+      ['the answer is lost', new TypeError('Failed to fetch')],
+
+      ['the answer takes too long', new TimeoutError({} as Request)],
+      ['the server fails', buildError(500, 'entity.unknown', 'Nothing was changed.')],
+      ['something in between answers', buildError(504, '', '')],
+    ])('does not say that nothing was changed when %s: it may be linked', async (_, error) => {
+      jest.mocked(linkSocialIdentity).mockRejectedValueOnce(error);
+      const { findByText, queryByText, getByRole } = open(`${path}?state=state-1&code=code-1`);
+
+      await findByText('account_center.connect.result_unknown');
+      expect(queryByText('Nothing was changed.')).toBeNull();
+      expect(replace).not.toHaveBeenCalled();
+      fireEvent.click(getByRole('button'));
+      expect(replace).toHaveBeenCalledWith(returnUrl);
+    });
+
+    it('says that nothing was changed when the notice was not accepted', async () => {
+      jest
+        .mocked(linkSocialIdentity)
+        .mockRejectedValueOnce(
+          buildError(503, 'user.account_link_try_again', 'Nothing was changed.')
+        );
+      const { findByText } = open(`${path}?state=state-1&code=code-1`);
+
+      await findByText('Nothing was changed.');
+    });
+
+    it('shows the words of the server and a way out when the link was refused', async () => {
+      jest
+        .mocked(linkSocialIdentity)
+        .mockRejectedValueOnce(
+          buildError(422, 'user.account_link_refused', 'Nothing was changed.')
+        );
+      const { findByText, getByRole } = open(`${path}?state=state-1&code=code-1`);
+
+      await findByText('Nothing was changed.');
+      expect(replace).not.toHaveBeenCalled();
+      fireEvent.click(getByRole('button'));
+      expect(replace).toHaveBeenCalledWith(returnUrl);
+    });
+  });
+});

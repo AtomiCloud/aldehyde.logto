@@ -174,6 +174,14 @@ const account_center = {
     remove_confirmation_description:
       'Si eliminas {{connector}}, es posible que no puedas volver a iniciar sesión con esta cuenta hasta que la agregues de nuevo.',
   },
+  connect: {
+    result_unknown: 'No sabemos si funcionó. Regresa y compruébalo.',
+    title: 'Conectar otro inicio de sesión',
+    description:
+      'Primero enviamos un código a {{email}}. Después eliges tu cuenta de {{connector}}.',
+    no_email:
+      'Tu cuenta no tiene un correo electrónico al que enviar un código. Escribe a soporte.',
+  },
   password: {
     title: 'Establecer contraseña',
     description: 'Crea una nueva contraseña para proteger tu cuenta.',

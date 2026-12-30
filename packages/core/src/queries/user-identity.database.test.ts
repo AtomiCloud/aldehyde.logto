@@ -70,12 +70,14 @@ describeWithDatabase('a new social identity of a user (Postgres)', () => {
   it('lets exactly one of two sign-ins at the same moment link', async () => {
     for (const round of Array.from({ length: 25 }, (_, index) => index)) {
       const id = `one-identity-race-${round}`;
+      // One Google account opens one user: other ones in each round
+      const [googleA, googleB] = [`google-a-${round}`, `google-b-${round}`];
       // eslint-disable-next-line no-await-in-loop -- one race after the other
       await createUser(id);
       // eslint-disable-next-line no-await-in-loop
       const results = await Promise.allSettled([
-        link(id, 'google-a', 'google-a'),
-        link(id, 'google-b', 'google-b'),
+        link(id, googleA, googleA),
+        link(id, googleB, googleB),
       ]);
       // eslint-disable-next-line no-await-in-loop
       const { name, identities } = await read(id);
@@ -88,7 +90,7 @@ describeWithDatabase('a new social identity of a user (Postgres)', () => {
       ).toEqual(['fulfilled', 'rejected']);
       // The name and the identity are of the same sign-in: nothing of the refused one is there
       expect(identities.google?.userId).toBe(name);
-      expect(results[name === 'google-a' ? 0 : 1]?.status).toBe('fulfilled');
+      expect(results[name === googleA ? 0 : 1]?.status).toBe('fulfilled');
     }
   });
 
@@ -98,7 +100,7 @@ describeWithDatabase('a new social identity of a user (Postgres)', () => {
 
     const second = await pool.transaction(async (transaction) => {
       await transaction.query(
-        sql`update users set identities = ${sql.jsonb(identity('google-a'))}, name = 'first' where id = ${id}`
+        sql`update users set identities = ${sql.jsonb(identity('google-held'))}, name = 'first' where id = ${id}`
       );
       const outcome = Promise.allSettled([link(id, 'google-b', 'second')]);
 
@@ -127,7 +129,7 @@ describeWithDatabase('a new social identity of a user (Postgres)', () => {
     ]);
     await expect(read(id)).resolves.toMatchObject({
       name: 'first',
-      identities: identity('google-a'),
+      identities: identity('google-held'),
     });
   });
 });

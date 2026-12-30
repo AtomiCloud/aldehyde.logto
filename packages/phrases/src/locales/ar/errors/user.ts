@@ -72,6 +72,11 @@ const user = {
   identity_not_exists_in_current_user:
     'الهوية المحددة غير موجودة في حساب المستخدم الحالي. من فضلك قم بربط الهوية قبل المتابعة.',
   passkey_preferred: 'أنشئ مفتاح مرور لتبسيط عملية تسجيل الدخول الخاصة بك.',
+  account_link_refused: 'لا يمكن ربط حساب {{provider}} هذا. لم يتغير شيء. راسل فريق الدعم.',
+  account_link_expired: 'استغرق هذا وقتًا طويلاً أو بدأ من جديد. لم يتغير شيء. يرجى البدء من جديد.',
+  account_link_try_again: 'تعذر الربط الآن. لم يتغير شيء. حاول مرة أخرى.',
+  account_link_event_unknown: 'لا يوجد حدث ربط حساب كهذا لهذا المستخدم.',
+  account_link_event_state_mismatch: 'حدث ربط الحساب ليس في هذه الحالة.',
 };
 
 export default Object.freeze(user);

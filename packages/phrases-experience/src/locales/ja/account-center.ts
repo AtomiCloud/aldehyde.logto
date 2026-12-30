@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- Locale catalog mirrors the complete Account Center phrase schema. */
 const account_center = {
   home: {
     title: 'ページが見つかりません',
@@ -166,6 +167,14 @@ const account_center = {
     remove_confirmation_description:
       '{{connector}}を削除すると、再度追加するまでそのアカウントでサインインできなくなる可能性があります。',
   },
+  connect: {
+    result_unknown: '成功したかどうか確認できませんでした。戻って確認してください。',
+    title: '別のサインイン方法を連携',
+    description:
+      'まず {{email}} にコードを送信します。その後、{{connector}} アカウントを選択します。',
+    no_email:
+      'アカウントにコードを送信できるメールアドレスがありません。サポートにお問い合わせください。',
+  },
   password: {
     title: 'パスワードを設定',
     description: 'アカウントを守るために新しいパスワードを作成してください。',
@@ -295,3 +304,4 @@ const account_center = {
 };
 
 export default Object.freeze(account_center);
+/* eslint-enable max-lines */

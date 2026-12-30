@@ -5,8 +5,10 @@
 //   https oauth2.googleapis.com          the code for an access token
 //   https openidconnect.googleapis.com   who it is: exactly the fields the test set
 //   https mail.example.test/send         Logto's http-email connector posts its mail here
-//   http  control.example.test           for the test: POST /person, GET /mails, GET /asked
+//   http  control.example.test           for the test: POST /person, POST /notice-mode, GET /mails, GET /asked, GET /notices
 //   http  app.example.test/callback      where the sign-in ends
+//   http  notice.example.test            who gets the notice before a social account is connected
+//   https site.example.test/profile      where the account page goes at the end
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -18,6 +20,8 @@ const codes = new Map();
 const tokens = new Map();
 const mails = [];
 const asked = [];
+const notices = [];
+let noticeMode = 'accepted';
 
 const bodyOf = async (request) => {
   const parts = [];
@@ -36,6 +40,12 @@ const secure = async (request, response) => {
   if (host === 'accounts.google.com' && url.pathname === '/o/oauth2/v2/auth') {
     if (!person) return json(response, 500, { error: 'no person set' });
     const back = new URL(url.searchParams.get('redirect_uri'));
+    if (person.cancel) {
+      back.searchParams.set('state', url.searchParams.get('state'));
+      back.searchParams.set('error', 'access_denied');
+      response.writeHead(302, { location: back.href });
+      return response.end();
+    }
     const code = randomBytes(12).toString('hex');
     codes.set(code, { person, redirectUri: back.href });
     back.searchParams.set('state', url.searchParams.get('state'));
@@ -56,6 +66,10 @@ const secure = async (request, response) => {
     const who = tokens.get(request.headers.authorization?.replace('Bearer ', ''));
     return who ? json(response, 200, who) : json(response, 401, { error: 'invalid_token' });
   }
+  if (host === 'site.example.test') {
+    response.writeHead(200, { 'content-type': 'text/html' });
+    return response.end('<h1>Profile</h1>');
+  }
   if (host === 'mail.example.test' && url.pathname === '/send') {
     mails.push(JSON.parse(await bodyOf(request)));
     return json(response, 200, {});
@@ -73,6 +87,17 @@ const plain = async (request, response) => {
     person = JSON.parse(await bodyOf(request));
     return json(response, 200, {});
   }
+  if (url.pathname === '/account-link' && request.method === 'POST') {
+    notices.push({ headers: request.headers, body: await bodyOf(request) });
+    if (noticeMode === 'silent') return;
+    if (noticeMode === 'slow') await new Promise((done) => { setTimeout(done, 4000); });
+    return json(response, 200, { accepted: noticeMode !== 'refused' });
+  }
+  if (url.pathname === '/notice-mode' && request.method === 'POST') {
+    noticeMode = await bodyOf(request);
+    return json(response, 200, {});
+  }
+  if (url.pathname === '/notices') return json(response, 200, notices);
   if (url.pathname === '/mails') return json(response, 200, mails);
   if (url.pathname === '/asked') return json(response, 200, asked);
   return json(response, 404, {});

@@ -3,6 +3,7 @@ import { trySafe } from '@silverhand/essentials';
 import type { MiddlewareType } from 'koa';
 
 import type Libraries from '#src/tenants/Libraries.js';
+import { readAccountLinkConfig } from '#src/utils/account-link-config.js';
 import { readExperienceBrand } from '#src/utils/experience-brand.js';
 import { readExperienceLoaders } from '#src/utils/experience-loaders.js';
 
@@ -22,10 +23,12 @@ const accountCenterSsrPlaceholder = '"__LOGTO_ACCOUNT_CENTER_SSR__"';
  * - The response body should be a string after the middleware chain (calling `next()`).
  * - The SSR placeholder string should be present in the response body.
  */
+
 export default function koaAccountCenterSsr<StateT, ContextT extends WithI18nContext>(
   libraries: Libraries,
   brand = readExperienceBrand(process.env),
-  loaders = readExperienceLoaders(process.env, brand)
+  loaders = readExperienceLoaders(process.env, brand),
+  accountLink = readAccountLinkConfig(process.env)
 ): MiddlewareType<StateT, ContextT> {
   return async (ctx, next) => {
     await next();
@@ -38,7 +41,8 @@ export default function koaAccountCenterSsr<StateT, ContextT extends WithI18nCon
       libraries.signInExperiences.getAccountCenterSsrSignInExperience()
     );
 
-    if (!signInExperience) {
+    // With `ACCOUNT_LINK_ONLY` the page has to know it, also without its colours
+    if (!signInExperience && !accountLink) {
       return;
     }
 
@@ -47,6 +51,9 @@ export default function koaAccountCenterSsr<StateT, ContextT extends WithI18nCon
       `Object.freeze(${JSON.stringify({
         ...(brand && { brand }),
         ...(loaders && { loaders }),
+        ...(accountLink && {
+          accountLink: { target: accountLink.target, returnUrl: accountLink.returnUrl },
+        }),
         signInExperience: { data: signInExperience },
       } satisfies AccountCenterSsrData)})`
     );

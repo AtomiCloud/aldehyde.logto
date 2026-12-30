@@ -1,0 +1,418 @@
+/* eslint-disable max-lines -- the five steps belong together */
+/**
+ * AtomiCloud fork: the five steps of a user who connects a social account in the account center,
+ * with `ACCOUNT_LINK_ONLY`: ask for a code, give it back, go to the provider, come back, link.
+ *
+ * All steps belong to one attempt (queries/account-link-attempts.ts) of one user in one session. A
+ * recent sign-in or any other proof of the user counts for nothing here.
+ *
+ * The paths are those of upstream, whose own handlers are registered later. A handler here never
+ * calls `next()`, or the one of upstream would run as well.
+ */
+import { appInsights } from '@logto/app-insights/node';
+import { TemplateType } from '@logto/connector-kit';
+import { UserScope } from '@logto/core-kit';
+import {
+  AccountCenterControlValue,
+  ConnectorType,
+  emailCodeVerificationRecordDataGuard,
+  SentinelActivityAction,
+  SignInIdentifier,
+  socialVerificationRecordDataGuard,
+  VerificationType,
+  type Identity,
+  type JsonObject,
+} from '@logto/schemas';
+import { generateStandardId } from '@logto/shared';
+import { trySafe } from '@silverhand/essentials';
+import { z } from 'zod';
+
+import {
+  buildAccountLinkExpiredError,
+  buildAccountLinkRefusedError,
+} from '#src/errors/RequestError/account-link.js';
+import RequestError from '#src/errors/RequestError/index.js';
+import { buildProviderAlreadyLinkedError } from '#src/errors/RequestError/provider-already-linked.js';
+import { sendAccountLinkNotice } from '#src/libraries/account-link-notice.js';
+import { buildVerificationRecordByIdAndType } from '#src/libraries/verification.js';
+import type { WithAuthContext } from '#src/middleware/koa-auth/index.js';
+import koaGuard from '#src/middleware/koa-guard.js';
+import { expirationTime } from '#src/queries/verification-records.js';
+import { buildMessageRateGuard, withMessageRateGuard } from '#src/sentinel/message-rate-guard.js';
+import { type AccountLinkConfig } from '#src/utils/account-link-config.js';
+import { assertFirstPartyClient } from '#src/utils/assert-first-party-client.js';
+import assertThat from '#src/utils/assert-that.js';
+import { getConsoleLogFromContext } from '#src/utils/console.js';
+import { buildAppInsightsTelemetry } from '#src/utils/request.js';
+
+import { accountApiPrefix } from '../account/constants.js';
+import koaAccountCenter, {
+  type WithAccountCenterContext,
+} from '../account/middlewares/koa-account-center.js';
+import { withSentinel } from '../experience/classes/libraries/sentinel-guard.js';
+import { createNewCodeVerificationRecord } from '../experience/classes/verifications/code-verification.js';
+import { SocialVerification } from '../experience/classes/verifications/social-verification.js';
+import type { UserRouter, RouterInitArgs } from '../types.js';
+import { verificationApiPrefix } from '../verification/index.js';
+
+const buildForbiddenError = () => new RequestError({ code: 'auth.forbidden', status: 403 });
+
+const emailIdentifierGuard = z.object({
+  type: z.literal(SignInIdentifier.Email),
+  value: z.string().min(1),
+});
+
+/** What a verification record keeps in the database next to its ID. */
+const toProof = <T extends { id: string }>({ id, ...rest }: T) => ({
+  id,
+  // Leaves out what is undefined, as the database does
+  // eslint-disable-next-line no-restricted-syntax -- it is JSON by nature
+  data: JSON.parse(JSON.stringify(rest)) as JsonObject,
+});
+
+/** The social account of two proofs that the write has just used up. */
+const readIdentity = ({
+  code,
+  social,
+  email,
+}: {
+  code: JsonObject;
+  social: JsonObject;
+  email: string;
+}): Identity => {
+  const codeProof = emailCodeVerificationRecordDataGuard.omit({ id: true }).safeParse(code);
+  const socialProof = socialVerificationRecordDataGuard.omit({ id: true }).safeParse(social);
+
+  assertThat(
+    codeProof.success &&
+      codeProof.data.verified &&
+      codeProof.data.templateType === TemplateType.UserPermissionValidation &&
+      codeProof.data.identifier.value === email &&
+      socialProof.success &&
+      socialProof.data.socialUserInfo,
+    buildAccountLinkExpiredError()
+  );
+
+  const { socialUserInfo } = socialProof.data;
+
+  return { userId: socialUserInfo.id, details: socialUserInfo };
+};
+
+export default function accountLinkRoutes<T extends UserRouter>(
+  router: T,
+  tenant: RouterInitArgs<T>[1],
+  { target, notice }: AccountLinkConfig
+) {
+  const { queries, libraries, sentinel, envSet } = tenant;
+  const { accountLinkAttempts, users } = queries;
+
+  /** Who asks: the user in a session, through an application of the tenant that may link accounts. */
+  const getOwner = async ({ auth, accountCenter }: WithAuthContext & WithAccountCenterContext) => {
+    const { id: userId, sessionUid, scopes, clientId } = auth;
+
+    assertThat(
+      accountCenter.fields.social === AccountCenterControlValue.Edit,
+      'account_center.field_not_editable'
+    );
+    assertThat(
+      scopes.has(UserScope.Identities),
+      new RequestError({ code: 'auth.unauthorized', status: 401 })
+    );
+    await assertFirstPartyClient(queries, clientId);
+    assertThat(sessionUid, buildForbiddenError());
+
+    return { userId, sessionUid, target };
+  };
+
+  router.post(
+    `${verificationApiPrefix}/verification-code`,
+    koaAccountCenter(queries),
+    koaGuard({
+      body: z.object({
+        identifier: emailIdentifierGuard,
+        templateType: z.literal(TemplateType.UserPermissionValidation).optional(),
+      }),
+      response: z.object({ verificationRecordId: z.string(), expiresAt: z.string() }),
+      status: [201, 400, 401, 403, 422, 429, 501],
+    }),
+    async (ctx) => {
+      const owner = await getOwner(ctx);
+      const { value: email } = ctx.guard.body.identifier;
+      const user = await users.findUserById(owner.userId);
+
+      assertThat(email === user.primaryEmail, buildForbiddenError());
+      assertThat(!user.identities[target], buildProviderAlreadyLinkedError(target));
+
+      const code = createNewCodeVerificationRecord(
+        libraries,
+        queries,
+        { type: SignInIdentifier.Email, value: email },
+        TemplateType.UserPermissionValidation
+      );
+      const emailContext = await libraries.passcodes.buildVerificationCodeContext(
+        { user, applicationId: ctx.auth.clientId },
+        ctx
+      );
+      const messageRateLimit = {
+        action: SentinelActivityAction.VerificationCodeSend,
+        recipient: email,
+      };
+
+      await withMessageRateGuard(
+        await buildMessageRateGuard(queries),
+        {
+          ...messageRateLimit,
+          onRateLimited: () => {
+            ctx.appendExceptionHookContext('Message.RateLimited', messageRateLimit);
+          },
+        },
+        async () => code.sendVerificationCode({ ...ctx.emailI18n, ...emailContext })
+      );
+
+      const { createdAt } = await accountLinkAttempts.start({
+        ...owner,
+        id: generateStandardId(),
+        email,
+        codeRecord: toProof(code.toJson()),
+      });
+      await accountLinkAttempts.cleanUp();
+
+      ctx.body = {
+        verificationRecordId: code.id,
+        expiresAt: new Date(createdAt + expirationTime).toISOString(),
+      };
+      ctx.status = 201;
+    }
+  );
+
+  router.post(
+    `${verificationApiPrefix}/verification-code/verify`,
+    koaAccountCenter(queries),
+    koaGuard({
+      body: z.object({
+        identifier: emailIdentifierGuard,
+        verificationId: z.string(),
+        code: z.string(),
+      }),
+      response: z.object({ verificationRecordId: z.string() }),
+      status: [200, 400, 401, 403, 429, 501],
+    }),
+    async (ctx) => {
+      const { identifier, verificationId, code } = ctx.guard.body;
+      const attempt = await accountLinkAttempts.findOpen(await getOwner(ctx));
+
+      assertThat(
+        attempt?.codeVerificationId === verificationId &&
+          !attempt.codeVerifiedAt &&
+          attempt.email === identifier.value,
+        buildAccountLinkExpiredError()
+      );
+
+      const record = await buildVerificationRecordByIdAndType({
+        type: VerificationType.EmailVerificationCode,
+        id: verificationId,
+        queries,
+        libraries,
+      });
+
+      await withSentinel(
+        {
+          ctx,
+          sentinel,
+          queries,
+          action: SentinelActivityAction.VerificationCode,
+          identifier,
+          payload: { verificationId },
+        },
+        record.verify(identifier, code)
+      );
+      await accountLinkAttempts.setCodeVerified(
+        attempt.id,
+        attempt.userId,
+        toProof(record.toJson())
+      );
+
+      ctx.body = { verificationRecordId: verificationId };
+    }
+  );
+
+  router.post(
+    `${verificationApiPrefix}/social`,
+    koaAccountCenter(queries),
+    koaGuard({
+      body: z.object({
+        connectorId: z.string(),
+        state: z.string().min(1),
+        redirectUri: z.string(),
+      }),
+      response: z.object({
+        verificationRecordId: z.string(),
+        authorizationUri: z.string(),
+        expiresAt: z.string(),
+      }),
+      status: [201, 400, 401, 403, 404, 422],
+    }),
+    async (ctx) => {
+      const { connectorId, state, redirectUri } = ctx.guard.body;
+      const owner = await getOwner(ctx);
+      const connector = await libraries.socials.getConnector(connectorId);
+
+      assertThat(
+        connector.type === ConnectorType.Social && connector.metadata.target === target,
+        buildForbiddenError()
+      );
+      // The callback of this connector on our own origin, which the account page uses. No other one.
+      assertThat(
+        redirectUri === `${envSet.endpoint.origin}/callback/${connector.dbEntry.id}`,
+        buildForbiddenError()
+      );
+
+      const attempt = await accountLinkAttempts.findOpen(owner);
+      assertThat(attempt?.codeVerifiedAt, buildAccountLinkExpiredError());
+
+      const record = SocialVerification.create(libraries, queries, connectorId);
+      const authorizationUri = await record.createAuthorizationUrl(
+        ctx,
+        tenant,
+        { state, redirectUri },
+        'verificationRecord'
+      );
+      const { connectorSession, ...data } = record.toJson();
+
+      await accountLinkAttempts.startSocial(
+        attempt.id,
+        owner.userId,
+        // The answer of the provider has to come back with these, see the next step
+        toProof({ ...data, connectorSession: { ...connectorSession, state, redirectUri } })
+      );
+
+      ctx.body = {
+        verificationRecordId: record.id,
+        authorizationUri,
+        expiresAt: new Date(attempt.createdAt + expirationTime).toISOString(),
+      };
+      ctx.status = 201;
+    }
+  );
+
+  router.post(
+    `${verificationApiPrefix}/social/verify`,
+    koaAccountCenter(queries),
+    koaGuard({
+      body: z.object({
+        verificationRecordId: z.string(),
+        // Only the answer to the redirect. An ID token (Google One Tap) is dropped here: it may
+        // come from anywhere, so it is no proof of this attempt.
+        connectorData: z.object({ code: z.string(), state: z.string(), redirectUri: z.string() }),
+      }),
+      response: z.object({ verificationRecordId: z.string() }),
+      status: [200, 400, 401, 403, 404, 422, 502],
+    }),
+    async (ctx) => {
+      const { verificationRecordId, connectorData } = ctx.guard.body;
+      const attempt = await accountLinkAttempts.findOpen(await getOwner(ctx));
+
+      assertThat(
+        attempt?.codeVerifiedAt &&
+          attempt.socialVerificationId === verificationRecordId &&
+          !attempt.socialVerifiedAt,
+        buildAccountLinkExpiredError()
+      );
+
+      const record = await buildVerificationRecordByIdAndType({
+        type: VerificationType.Social,
+        id: verificationRecordId,
+        queries,
+        libraries,
+      });
+      const { state, redirectUri } = record.connectorSession;
+
+      assertThat(
+        connectorData.state === state && connectorData.redirectUri === redirectUri,
+        buildAccountLinkExpiredError()
+      );
+
+      await record.verify(ctx, tenant, connectorData, 'verificationRecord');
+      await accountLinkAttempts.setSocialVerified(
+        attempt.id,
+        attempt.userId,
+        toProof(record.toJson())
+      );
+
+      ctx.body = { verificationRecordId };
+    }
+  );
+
+  router.post(
+    `${accountApiPrefix}/identities`,
+    koaAccountCenter(queries),
+    koaGuard({
+      body: z.object({ newIdentifierVerificationRecordId: z.string() }),
+      status: [204, 400, 401, 403, 422, 503],
+    }),
+    async (ctx) => {
+      const { newIdentifierVerificationRecordId: socialVerificationId } = ctx.guard.body;
+      const owner = await getOwner(ctx);
+      const { userId } = owner;
+      const attempt = await accountLinkAttempts.findOpen(owner);
+
+      assertThat(
+        attempt?.email &&
+          attempt.codeVerifiedAt &&
+          attempt.socialVerifiedAt &&
+          attempt.socialVerificationId === socialVerificationId,
+        buildAccountLinkExpiredError()
+      );
+
+      const record = await buildVerificationRecordByIdAndType({
+        type: VerificationType.Social,
+        id: socialVerificationId,
+        queries,
+        libraries,
+      });
+      const { socialIdentity } = await record.toUserProfile();
+      const user = await users.findUserById(userId);
+
+      // The write decides about all of this again. Here it saves a notice of a link that can't be.
+      assertThat(user.primaryEmail === attempt.email, buildAccountLinkExpiredError());
+      assertThat(!user.identities[target], buildProviderAlreadyLinkedError(target));
+      assertThat(
+        !(await users.hasUserWithIdentity(target, socialIdentity.userInfo.id, userId)),
+        buildAccountLinkRefusedError(target)
+      );
+
+      await accountLinkAttempts.setNoticed(attempt.id, socialVerificationId);
+      await sendAccountLinkNotice(
+        notice,
+        { eventId: attempt.id, userId, way: target, email: attempt.email },
+        getConsoleLogFromContext(ctx)
+      );
+
+      const updatedUser = await accountLinkAttempts.commit({
+        ...owner,
+        id: attempt.id,
+        socialVerificationId,
+        readIdentity,
+      });
+
+      ctx.appendDataHookContext('User.Data.Updated', { user: updatedUser });
+
+      // As upstream: the tokens of the provider are an extra, the link does not depend on them
+      const tokenSetSecret = await trySafe(record.getTokenSetSecret());
+
+      if (tokenSetSecret) {
+        await trySafe(
+          libraries.socials.upsertSocialTokenSetSecret(userId, tokenSetSecret),
+          (error) => {
+            void appInsights.trackException(error, buildAppInsightsTelemetry(ctx));
+          }
+        );
+      }
+
+      await accountLinkAttempts.cleanUp();
+
+      ctx.status = 204;
+    }
+  );
+}
+/* eslint-enable max-lines */

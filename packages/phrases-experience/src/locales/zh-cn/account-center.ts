@@ -157,6 +157,12 @@ const account_center = {
     remove_confirmation_description:
       '如果你移除 {{connector}}，在重新添加之前，你可能无法再通过它登录。',
   },
+  connect: {
+    result_unknown: '我们不确定是否成功。请返回查看。',
+    title: '连接其他登录方式',
+    description: '我们会先向 {{email}} 发送验证码，然后请选择你的 {{connector}} 账号。',
+    no_email: '你的账号没有可接收验证码的邮箱地址。请联系客服。',
+  },
   password: {
     title: '设置密码',
     description: '创建新密码以保护你的账号安全。',

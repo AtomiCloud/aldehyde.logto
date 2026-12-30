@@ -26,6 +26,7 @@ import {
 } from '@ac/constants/routes';
 
 import { accountCenterBasePath } from './account-center-internal-route';
+import { getAccountLink } from './account-link';
 import { sessionStorage } from './session-storage';
 
 export {
@@ -141,7 +142,8 @@ export const {
  * This needs to be done before OAuth flow starts so it persists through the sign-in.
  */
 const handleRedirectParameter = () => {
-  if (!isTaskFlowRoute(window.location.pathname)) {
+  // AtomiCloud fork: with `ACCOUNT_LINK_ONLY` there is one address to return to, never one of the URL
+  if (!isTaskFlowRoute(window.location.pathname) || getAccountLink()) {
     return;
   }
 

@@ -178,6 +178,14 @@ const account_center = {
     remove_confirmation_description:
       'Wenn Sie {{connector}} entfernen, können Sie sich möglicherweise nicht mehr damit anmelden, bis Sie es erneut hinzufügen.',
   },
+  connect: {
+    result_unknown: 'Wir wissen nicht, ob es geklappt hat. Gehen Sie zurück und sehen Sie nach.',
+    title: 'Weitere Anmeldung verbinden',
+    description:
+      'Zuerst senden wir einen Code an {{email}}. Dann wählen Sie Ihr {{connector}}-Konto.',
+    no_email:
+      'Ihr Konto hat keine E-Mail-Adresse, an die wir einen Code senden könnten. Schreiben Sie dem Support.',
+  },
   password: {
     title: 'Passwort festlegen',
     description: 'Erstelle ein neues Passwort, um dein Konto zu schützen.',

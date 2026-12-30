@@ -2,4 +2,4 @@
 FROM mcr.microsoft.com/playwright:v1.49.0-jammy
 WORKDIR /probe
 RUN npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1.49.0
-COPY stand-in.mjs drive.mjs ./
+COPY stand-in.mjs drive.mjs connect-google.mjs ./

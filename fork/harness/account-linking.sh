@@ -6,6 +6,7 @@
 # Usage:
 #   fork/harness/account-linking.sh <image-ref>
 #   PLANT=no-linking fork/harness/account-linking.sh <image-ref>   # planted failure: must end red
+#   SCENARIO=connect-google.mjs fork/harness/account-linking.sh <image-ref>   # ACCOUNT_LINK_ONLY; PLANT=switch-off must end red
 # Env (optional): OUT (folder for the pictures, default: a temporary one)
 set -euo pipefail
 
@@ -17,6 +18,25 @@ readonly work="$(mktemp -d)"
 readonly out="${OUT:-${work}/pictures}"
 readonly m2m_id="aldehyde-linking"
 readonly m2m_secret="aldehyde-linking-probe-only"
+readonly scenario="${SCENARIO:-drive.mjs}"
+readonly notice_key="made-up-key-for-the-stand-in-of-this-harness"
+switch=()
+endpoint=http://auth.example.test:3001
+browser_network=(--network "${name}")
+service_network=(--network "${name}" --network-alias auth.example.test)
+standin_alias=()
+if [[ "${scenario}" == connect-google.mjs ]]; then
+  # The account page signs in with crypto.subtle, which a browser gives to https and to localhost only. So the service and
+  # the browser share the network of the stand-ins, where the service is localhost, also after it was stopped.
+  endpoint=http://localhost:3001
+  browser_network=(--network "container:${name}-google")
+  service_network=("${browser_network[@]}")
+  standin_alias=(--network-alias auth.example.test)
+fi
+if [[ "${scenario}" == connect-google.mjs && "${PLANT:-}" != switch-off ]]; then
+  switch=(-e ACCOUNT_LINK_ONLY=google -e ACCOUNT_LINK_NOTICE_URL=http://notice.example.test/account-link
+    -e "ACCOUNT_LINK_NOTICE_KEY=${notice_key}" -e ACCOUNT_LINK_RETURN_URL=https://site.example.test/profile)
+fi
 
 fail() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
 cleanup() {
@@ -30,7 +50,7 @@ trap cleanup EXIT
 mkdir -p "${out}" "${work}/tls"
 chmod 777 "${out}"
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=stand-in' \
-  -addext 'subjectAltName=DNS:accounts.google.com,DNS:oauth2.googleapis.com,DNS:openidconnect.googleapis.com,DNS:mail.example.test' \
+  -addext 'subjectAltName=DNS:accounts.google.com,DNS:oauth2.googleapis.com,DNS:openidconnect.googleapis.com,DNS:mail.example.test,DNS:site.example.test' \
   -keyout "${work}/tls/key.pem" -out "${work}/tls/cert.pem" 2>/dev/null
 chmod 755 "${work}" "${work}/tls"
 chmod 644 "${work}/tls/"*.pem
@@ -47,17 +67,18 @@ docker run -d --name "${name}-google" --network "${name}" -v "${work}/tls:/tls:r
   --network-alias accounts.google.com --network-alias oauth2.googleapis.com \
   --network-alias openidconnect.googleapis.com --network-alias mail.example.test \
   --network-alias control.example.test --network-alias app.example.test \
+  --network-alias notice.example.test --network-alias site.example.test ${standin_alias[@]+"${standin_alias[@]}"} \
   "${name}" node stand-in.mjs >/dev/null
 
 scripts=(--tmpfs /etc/logto/packages/cli/alteration-scripts:uid=10001,gid=10001)
 docker run --rm --network "${name}" --user 10001:10001 "${scripts[@]}" -e "DB_URL=${database_url}" \
   --entrypoint npm "${image}" run cli db seed -- --swe >"${work}/seed.log" 2>&1 \
   || { tail -20 "${work}/seed.log" >&2; fail 'the schema seed failed'; }
-docker run -d --name "${name}-core" --network "${name}" --network-alias auth.example.test \
+docker run -d --name "${name}-core" "${service_network[@]}" \
   --user 10001:10001 "${scripts[@]}" -v "${work}/tls:/tls:ro" \
   -e NODE_ENV=production -e NODE_EXTRA_CA_CERTS=/tls/cert.pem -e "DB_URL=${database_url}" \
-  -e ENDPOINT=http://auth.example.test:3001 \
-  -e "SEED_M2M_CLIENT_ID=${m2m_id}" -e "SEED_M2M_CLIENT_SECRET=${m2m_secret}" "${image}" >/dev/null
+  -e "ENDPOINT=${endpoint}" \
+  -e "SEED_M2M_CLIENT_ID=${m2m_id}" -e "SEED_M2M_CLIENT_SECRET=${m2m_secret}" ${switch[@]+"${switch[@]}"} "${image}" >/dev/null
 ready=
 for _ in $(seq 1 120); do
   if docker exec "${name}-google" node -e \
@@ -72,7 +93,23 @@ docker exec "${name}-google" node -e \
   || fail 'this network has a way out'
 
 result=0
-docker run --rm --network "${name}" --ipc=host -v "${out}:/out" -e "PLANT=${PLANT:-}" \
-  -e "M2M_ID=${m2m_id}" -e "M2M_SECRET=${m2m_secret}" "${name}" node drive.mjs || result=$?
+# The scenario asks with this file for a service that is stopped at once, in the middle of a request, and started again
+if [[ "${scenario}" == connect-google.mjs ]]; then
+  for _ in $(seq 1 1800); do
+    if [[ -e "${out}/stop-the-service" ]]; then
+      docker kill "${name}-core" >/dev/null && rm -f "${out}/stop-the-service" && docker start "${name}-core" >/dev/null
+      break
+    fi
+    sleep 0.5
+  done &
+  watcher=$!
+fi
+docker run --rm "${browser_network[@]}" --ipc=host -v "${out}:/out" -e "PLANT=${PLANT:-}" \
+  -e "M2M_ID=${m2m_id}" -e "M2M_SECRET=${m2m_secret}" -e "NOTICE_KEY=${notice_key}" "${name}" node "${scenario}" || result=$?
+[[ -z "${watcher:-}" ]] || kill "${watcher}" 2>/dev/null || true
+# no address, no ID of an attempt and no key may be in the log of the service
+if [[ "${scenario}" == connect-google.mjs ]] && docker logs "${name}-core" 2>&1 | grep -F '[account-link]' | grep -qE '@|example|made-up'; then
+  fail 'the log says too much'
+fi
 if [[ "${result}" != 0 ]]; then docker logs "${name}-core" 2>&1 | grep -iE 'error|warn' | tail -15 >&2 || true; fi
 exit "${result}"

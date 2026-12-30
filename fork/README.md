@@ -3,9 +3,47 @@
 > Independent fork; not affiliated with or endorsed by Silverhand Inc. / Logto.
 
 This repository is a **pinned, CI-tested fork** of upstream
-[logto-io/logto](https://github.com/logto-io/logto) carrying exactly **seven
+[logto-io/logto](https://github.com/logto-io/logto) carrying exactly **eight
 functional patches** on top of a tracked upstream tag. Everything else in the tree
 is upstream, unmodified, so an upstream merge stays cheap.
+
+## Functional patch 8: connect Google, and nothing else, in the account center
+
+With `ACCOUNT_LINK_ONLY=google` the account center does one thing: a user connects a Google account,
+also one with another address. First a code goes to the present email of the account, then the user
+goes to Google. Without the variable nothing changes.
+
+Only the tenant `default` can connect an account. The user APIs of every other tenant answer 403 to
+everything while the variable is set, and the rule for a sign-in below holds there too.
+
+| Variable | |
+|---|---|
+| `ACCOUNT_LINK_ONLY` | `google`, or empty |
+| `ACCOUNT_LINK_NOTICE_URL` | who is told before a link is written |
+| `ACCOUNT_LINK_NOTICE_KEY` | the key of the signature, at least 32 characters |
+| `ACCOUNT_LINK_RETURN_URL` | where the page goes at the end, https |
+
+A wrong or missing value stops the start.
+
+- **Allow-list**: every user API that is not one of the six steps answers 403, also one that a later
+  version adds ([`koa-account-link-only.ts`](../packages/core/src/middleware/koa-account-link-only.ts)).
+- **One attempt, one row**: the code, the answer of Google and the link belong to one attempt of one
+  user in one session, for 10 minutes. The link is written in one transaction under the lock of the
+  user's row ([`account-link-attempts.ts`](../packages/core/src/queries/account-link-attempts.ts)).
+- **Notice first**: `POST {eventId, userId, way, email}` with `x-timestamp` and `x-signature` (hex
+  HMAC-SHA256 of `<timestamp>.<body>`). Only 200 with `{"accepted":true}` within 3 seconds lets the
+  link be written.
+- **What became of it**: `GET /api/users/:userId/account-link-events/:eventId` answers `committed`,
+  `open`, `over` or `unknown`. 404 `user.user_not_exist` means that the user is gone; it only comes
+  from the tenant `default`, every other one answers `unknown` before it looks. An event that went out in a notice stays until 30 days after its
+  `POST …/acknowledgement`. Both are there without the variable too.
+- **A sign-in** adds Google to an existing account only when the address that Google checked is the
+  email of the account.
+- **One Google account opens one user**: a unique index, which stands without the variable too. Its
+  alteration stops with a count when two users share a Google account already. The index has the
+  SHA-256 of Google's ID, because Postgres writes the key of a refused row into its log.
+- Tests: core and account unit tests; `fork/harness/connect-google.sh` with a real Postgres;
+  `fork/harness/connect-google/prove-in-browser.sh` with a real browser and stand-ins.
 
 ## Functional patch 7: the first linked social account stays
 

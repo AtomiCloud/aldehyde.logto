@@ -76,6 +76,14 @@ const user = {
   identity_not_exists_in_current_user:
     'Określona tożsamość nie istnieje w bieżącym koncie użytkownika. Proszę połączyć tożsamość przed kontynuowaniem.',
   passkey_preferred: 'Utwórz klucz dostępu, aby uprościć proces logowania.',
+  account_link_refused:
+    'Nie można połączyć tego konta {{provider}}. Nic nie zostało zmienione. Napisz do pomocy technicznej.',
+  account_link_expired:
+    'Trwało to zbyt długo lub zaczęto od nowa. Nic nie zostało zmienione. Zacznij od nowa.',
+  account_link_try_again:
+    'Nie udało się teraz połączyć konta. Nic nie zostało zmienione. Spróbuj ponownie.',
+  account_link_event_unknown: 'Ten użytkownik nie ma takiego zdarzenia połączenia konta.',
+  account_link_event_state_mismatch: 'Zdarzenie połączenia konta nie jest w tym stanie.',
 };
 
 export default Object.freeze(user);

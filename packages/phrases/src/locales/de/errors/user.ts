@@ -80,6 +80,14 @@ const user = {
   identity_not_exists_in_current_user:
     'Die angegebene Identität existiert nicht im aktuellen Benutzerkonto. Bitte verknüpfen Sie die Identität, bevor Sie fortfahren.',
   passkey_preferred: 'Erstelle einen Passkey, um deinen Anmeldevorgang zu vereinfachen.',
+  account_link_refused:
+    'Dieses {{provider}}-Konto kann nicht verbunden werden. Es wurde nichts geändert. Schreiben Sie dem Support.',
+  account_link_expired:
+    'Es hat zu lange gedauert oder wurde neu gestartet. Es wurde nichts geändert. Bitte beginnen Sie von vorn.',
+  account_link_try_again:
+    'Die Verbindung ist gerade nicht möglich. Es wurde nichts geändert. Versuchen Sie es erneut.',
+  account_link_event_unknown: 'Für diesen Benutzer gibt es kein solches Kontoverknüpfungsereignis.',
+  account_link_event_state_mismatch: 'Das Kontoverknüpfungsereignis hat nicht diesen Status.',
 };
 
 export default Object.freeze(user);

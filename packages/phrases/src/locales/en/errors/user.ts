@@ -71,6 +71,13 @@ const user = {
   identity_not_exists_in_current_user:
     'The specified identity does not exist in the current user account. Please link the identity before proceeding.',
   passkey_preferred: 'Create a passkey to simplify your sign-in process.',
+  account_link_refused:
+    "This {{provider}} account can't be connected. Nothing was changed. Write to support.",
+  account_link_expired:
+    'This took too long or was started again. Nothing was changed. Please start again.',
+  account_link_try_again: 'We could not connect it just now. Nothing was changed. Try again.',
+  account_link_event_unknown: 'There is no such account link event for this user.',
+  account_link_event_state_mismatch: 'The account link event is not in this state.',
 };
 
 export default Object.freeze(user);

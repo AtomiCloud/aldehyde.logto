@@ -63,6 +63,11 @@ const user = {
     '該使用者沒有企業身份鏈接到指定的 SSO 連接器 ID：{{ ssoConnectorId }}。',
   identity_not_exists_in_current_user: '指定的身份在當前使用者帳戶中不存在。請先鏈接該身份再繼續。',
   passkey_preferred: '建立通行密鑰以簡化登入流程。',
+  account_link_refused: '無法連接此 {{provider}} 帳戶。未作任何更改。請聯絡客服。',
+  account_link_expired: '操作逾時或已重新開始。未作任何更改。請重新開始。',
+  account_link_try_again: '暫時無法連接。未作任何更改。請重試。',
+  account_link_event_unknown: '該用戶沒有此帳戶連結事件。',
+  account_link_event_state_mismatch: '該帳戶連結事件不處於此狀態。',
 };
 
 export default Object.freeze(user);

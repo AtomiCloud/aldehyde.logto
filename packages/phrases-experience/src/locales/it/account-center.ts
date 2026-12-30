@@ -173,6 +173,13 @@ const account_center = {
     remove_confirmation_description:
       'Se rimuovi {{connector}}, potresti non riuscire più ad accedere con questo account finché non lo aggiungi di nuovo.',
   },
+  connect: {
+    result_unknown: 'Non sappiamo se ha funzionato. Torna indietro e controlla.',
+    title: 'Collega un altro accesso',
+    description: 'Prima inviamo un codice a {{email}}. Poi scegli il tuo account {{connector}}.',
+    no_email:
+      "Il tuo account non ha un indirizzo e-mail a cui inviare un codice. Scrivi all'assistenza.",
+  },
   password: {
     title: 'Imposta password',
     description: 'Crea una nuova password per proteggere il tuo account.',
