@@ -1,0 +1,54 @@
+{
+  "paths": {
+    "/api/users/{userId}/account-link-events/{eventId}": {
+      "get": {
+        "summary": "Get account link event",
+        "description": "Get what became of an attempt of the user to connect a social account in the account center. Waits up to 2 seconds for a link that is being written at this moment.",
+        "responses": {
+          "200": {
+            "description": "The state of the attempt: `committed` (the link was written), `open` (it can still be written), `over` (it was not written and never will be) or `unknown` (this user has no such attempt)."
+          },
+          "404": {
+            "description": "The user was not found."
+          },
+          "503": {
+            "description": "A link of the user is being written. Ask again."
+          }
+        }
+      }
+    },
+    "/api/users/{userId}/account-link-events/{eventId}/acknowledgement": {
+      "post": {
+        "summary": "Acknowledge account link event",
+        "description": "Say that the state of the attempt was stored. The attempt is deleted 30 days later. Can be sent more than once.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "state": {
+                    "description": "The state that was stored."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The attempt was acknowledged."
+          },
+          "404": {
+            "description": "The user or the attempt was not found."
+          },
+          "409": {
+            "description": "The attempt is still open, or its state is another one. Nothing was changed."
+          },
+          "503": {
+            "description": "A link of the user is being written. Send it again."
+          }
+        }
+      }
+    }
+  }
+}

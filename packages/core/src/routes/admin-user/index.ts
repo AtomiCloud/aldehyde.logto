@@ -1,5 +1,6 @@
 import type { ManagementApiRouter, RouterInitArgs } from '../types.js';
 
+import adminUserAccountLinkEventRoutes from './account-link-event.js';
 import adminUserBasicsRoutes from './basics.js';
 import adminUserEnterpriseSsoRoutes from './enterprise-sso.js';
 import adminUserGrantRoutes from './grants.js';
@@ -24,4 +25,5 @@ export default function adminUserRoutes<T extends ManagementApiRouter>(...args: 
   adminUserEnterpriseSsoRoutes(...args);
   adminUserSessionRoutes(...args);
   adminUserTrustedDeviceRoutes(...args);
+  adminUserAccountLinkEventRoutes(...args);
 }
