@@ -87,6 +87,20 @@ describe('useErrorHandler', () => {
     expect(sessionStorage.getRouteRestore()).not.toBeUndefined();
   });
 
+  it.each(['constructor', '__proto__', 'toString'])(
+    'takes the global handler for a code that is a name of every object: %s',
+    async (code) => {
+      const handler = jest.fn();
+      renderTestButton(createHttpError(code, 400), { global: handler });
+
+      fireEvent.click(screen.getByText('Trigger error'));
+
+      await waitFor(() => {
+        expect(handler).toHaveBeenCalledWith({ code, message: code });
+      });
+    }
+  );
+
   it('prefers explicit error handlers over the default reauth prompt', async () => {
     const handler = jest.fn();
     renderTestButton(createHttpError('auth.unauthorized', 401), {
