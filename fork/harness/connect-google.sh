@@ -41,11 +41,23 @@ docker exec "${container}" psql -qU postgres logto -c "insert into users (tenant
   ('default', 'twice-1', '{\"google\":{\"userId\":\"same\"}}'), ('default', 'twice-2', '{\"google\":{\"userId\":\"same\"}}')"
 if alteration deploy 1.47.0 >"${work}/refused" 2>&1; then echo "FAIL: the index was made over two users of one Google account"; exit 1; fi
 grep -q '1 Google account(s) are linked to more than one user' "${work}/refused" || { cat "${work}/refused"; exit 1; }
+# A build that is stopped leaves an invalid index of that name. Here the two users stop it, by hand
+index_is() { docker exec "${container}" psql -qAtU postgres logto -c "select indexrelid, indisvalid from pg_index where indexrelid = to_regclass('users__identities_google_user_id')"; }
+create="$(sed -n "/create unique index concurrently/,/;/p" "${root}/packages/schemas/alterations/1.47.0-1796347178-add-users-google-identity-unique-index.ts" | sed 's/;.*/;/')"
+docker exec "${container}" psql -qU postgres logto -c "${create}" >/dev/null 2>&1 && { echo "FAIL: two users share a Google account, and the index was made"; exit 1; }
+[[ "$(index_is)" == *'|f' ]] || { echo "FAIL: no invalid index was planted: $(index_is)"; exit 1; }
 docker exec "${container}" psql -qU postgres logto -c "delete from users where id like 'twice-%'"
 alteration deploy 1.47.0
+[[ "$(index_is)" == *'|t' ]] || { echo "FAIL: the index is still invalid: $(index_is)"; exit 1; }
+# Stopped after the index and before the note that the script ran: the valid one stays
+alteration rollback-to-timestamp 1796347177
+docker exec "${container}" psql -qU postgres logto -c "${create}"
+valid="$(index_is)"
+alteration deploy 1.47.0
+[[ "${valid}" == *'|t' && "$(index_is)" == "${valid}" ]] || { echo "FAIL: a valid index was replaced: ${valid}, $(index_is)"; exit 1; }
 schema >"${work}/up"
 diff "${work}/seeded" "${work}/up" || { echo "FAIL: the migrated schema is not the seeded one"; exit 1; }
-echo "GOOD: the migration goes down and up, and stops when two users share a Google account"
+echo "GOOD: the migration goes down and up, stops when two users share a Google account, and gets over an invalid index"
 
 cd packages/core
 export NODE_OPTIONS="--experimental-vm-modules --max_old_space_size=4096"

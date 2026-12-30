@@ -9,6 +9,9 @@ import { withoutStatementTimeout } from './utils/1792569975-statement-timeout.js
  *
  * Stops before anything is changed when two users already share a Google account: somebody has to
  * look at them first. The message has a number only, never an ID or an address.
+ *
+ * Can be stopped at any moment and run again: `concurrently` leaves an invalid index behind when it
+ * is stopped, which is dropped first, and a valid one stays.
  */
 const alteration: AlterationScript = {
   beforeUp: async (pool) => {
@@ -29,8 +32,19 @@ const alteration: AlterationScript = {
         );
       }
 
+      const hasInvalidIndex = await connection.exists(sql`
+        select 1 from pg_index
+        where indexrelid = to_regclass('users__identities_google_user_id') and not indisvalid
+      `);
+
+      if (hasInvalidIndex) {
+        await connection.query(
+          sql`drop index concurrently if exists users__identities_google_user_id;`
+        );
+      }
+
       await connection.query(sql`
-        create unique index concurrently users__identities_google_user_id
+        create unique index concurrently if not exists users__identities_google_user_id
           on users (tenant_id, (identities->'google'->>'userId'))
           where identities->'google'->>'userId' is not null;
       `);
@@ -41,7 +55,9 @@ const alteration: AlterationScript = {
   },
   beforeDown: async (pool) => {
     await withoutStatementTimeout(pool, async (connection) => {
-      await connection.query(sql`drop index concurrently users__identities_google_user_id;`);
+      await connection.query(
+        sql`drop index concurrently if exists users__identities_google_user_id;`
+      );
     });
   },
   down: async () => {

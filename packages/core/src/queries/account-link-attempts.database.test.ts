@@ -14,6 +14,8 @@ import {
   type DatabasePool,
 } from '@silverhand/slonik';
 
+import RequestError from '#src/errors/RequestError/index.js';
+
 import { AccountLinkAttemptQueries } from './account-link-attempts.js';
 import { createUserQueries } from './user.js';
 
@@ -114,13 +116,16 @@ describeWithDatabase('the attempts to connect a social account (Postgres)', () =
     sessionUid?: string
   ) => {
     const attempt = await start(user, sessionUid);
-    await attempts.setCodeVerified(attempt.id, {
+    await attempts.setCodeVerified(attempt.id, user.id, {
       id: attempt.codeVerificationId,
       data: { verified: true },
     });
     const socialVerificationId = generateStandardId();
     await attempts.startSocial(attempt.id, user.id, { id: socialVerificationId, data: {} });
-    await attempts.setSocialVerified(attempt.id, { id: socialVerificationId, data: { sub } });
+    await attempts.setSocialVerified(attempt.id, user.id, {
+      id: socialVerificationId,
+      data: { sub },
+    });
     await attempts.setNoticed(attempt.id, socialVerificationId);
 
     return {
@@ -241,8 +246,13 @@ describeWithDatabase('the attempts to connect a social account (Postgres)', () =
       await expect(attempts.startSocial(attempt.id, user.id, social)).rejects.toMatchObject(
         expired
       );
-      await expect(attempts.setSocialVerified(attempt.id, social)).rejects.toMatchObject(expired);
-      await attempts.setCodeVerified(attempt.id, { id: attempt.codeVerificationId, data: {} });
+      await expect(attempts.setSocialVerified(attempt.id, user.id, social)).rejects.toMatchObject(
+        expired
+      );
+      await attempts.setCodeVerified(attempt.id, user.id, {
+        id: attempt.codeVerificationId,
+        data: {},
+      });
       await attempts.startSocial(attempt.id, user.id, social);
       await expect(attempts.setNoticed(attempt.id, social.id)).rejects.toMatchObject(expired);
 
@@ -289,13 +299,16 @@ describeWithDatabase('the attempts to connect a social account (Postgres)', () =
       const prepared = await prepare(await createUser(), 'sub-once');
 
       await expect(
-        attempts.setSocialVerified(prepared.id, {
+        attempts.setSocialVerified(prepared.id, prepared.userId, {
           id: prepared.socialVerificationId,
           data: { sub: 'sub-somebody-else' },
         })
       ).rejects.toMatchObject(expired);
       await expect(
-        attempts.setCodeVerified(prepared.id, { id: prepared.codeVerificationId, data: {} })
+        attempts.setCodeVerified(prepared.id, prepared.userId, {
+          id: prepared.codeVerificationId,
+          data: {},
+        })
       ).rejects.toMatchObject(expired);
       await expect(attempts.commit(prepared)).resolves.toMatchObject({
         identities: { google: { userId: 'sub-once' } },
@@ -685,6 +698,75 @@ describeWithDatabase('the attempts to connect a social account (Postgres)', () =
       await expect(write).resolves.toMatchObject([{ status: 'rejected', reason: expired }]);
       await expect(state(prepared)).resolves.toBe('over');
       await expectNothingWritten(prepared);
+    });
+  });
+
+  describe('two requests of one user at the same moment', () => {
+    type Step = (prepared: Prepared, user: TestUser) => Promise<unknown>;
+    const steps: Array<[string, Step]> = [
+      ['a new attempt', async (_, user) => start(user)],
+      [
+        'the checked code',
+        async ({ id, userId, codeVerificationId }) =>
+          attempts.setCodeVerified(id, userId, { id: codeVerificationId, data: {} }),
+      ],
+      [
+        'the start at the provider',
+        async ({ id, userId }) =>
+          attempts.startSocial(id, userId, { id: generateStandardId(), data: {} }),
+      ],
+      [
+        'the answer of the provider',
+        async ({ id, userId, socialVerificationId }) =>
+          attempts.setSocialVerified(id, userId, { id: socialVerificationId, data: {} }),
+      ],
+      ['the write', async (prepared) => attempts.commit(prepared)],
+    ];
+
+    // Both sides are held, there is no luck in it: another request has the user's row and goes on to
+    // the attempt and its proofs. A step that had one of those already would end one of the two.
+    it.each(steps)('%s holds nothing while it waits for the user', async (_, step) => {
+      const user = await createUser();
+      const prepared = await prepare(user);
+
+      const { waiting } = await admin.transaction(async (transaction) => {
+        await transaction.query(sql`select 1 from users where id = ${user.id} for update`);
+        const waiting = Promise.allSettled([step(prepared, user)]);
+        await untilSomebodyWaits();
+        await transaction.query(
+          sql`select 1 from account_link_attempts where id = ${prepared.id} for update nowait`
+        );
+        await transaction.query(sql`
+          select 1 from verification_records
+          where id in (${prepared.codeVerificationId}, ${prepared.socialVerificationId})
+          for update nowait
+        `);
+
+        return { waiting };
+      });
+
+      // Refused or not is another test. No error of the database here.
+      const reason: unknown = reasonOf(await waiting);
+      expect(reason === undefined || reason instanceof RequestError).toBe(true);
+    });
+
+    it('cleans up without waiting for a proof that somebody holds', async () => {
+      const over = await prepare(await createUser());
+      await makeOlder(over.id, '11 minutes');
+
+      const first = await admin.transaction(async (transaction) => {
+        await transaction.query(
+          sql`select 1 from verification_records where id = ${over.socialVerificationId} for update`
+        );
+        return Promise.race([
+          attempts.cleanUp().then(() => 'done'),
+          pause(3000).then(() => 'waits'),
+        ]);
+      });
+
+      expect(first).toBe('done');
+      await expect(row(over.id)).resolves.toMatchObject({ email: null });
+      await expect(countProofs(over)).resolves.toBe(1);
     });
   });
 

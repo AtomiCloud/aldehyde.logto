@@ -4,8 +4,9 @@
  *
  * Two rules hold everything together:
  *
- * - Whatever decides about an attempt (start, write, answer, acknowledgement) locks the user's row
- *   FIRST, and reads the attempt in a later statement. So they never overlap for one user.
+ * - Whatever decides about an attempt locks the user's row FIRST, and reads the attempt in a later
+ *   statement. So the steps never overlap for one user, and never wait for each other in a circle:
+ *   the order is user, attempt, proofs everywhere. A new proof and a deleted user lock the user too.
  * - Time is read with `clock_timestamp()`, never with `now()`. `now()` is the start of the
  *   transaction: a write that waited for the lock would still see the time of before.
  *
@@ -84,7 +85,11 @@ const updateRecord = async (transaction: CommonQueryMethods, { id, data }: Proof
     where ${records.fields.id} = ${id}
   `);
 
-const deleteRecords = async (transaction: CommonQueryMethods, attempts: readonly ProofIds[]) => {
+const deleteRecords = async (
+  transaction: CommonQueryMethods,
+  attempts: readonly ProofIds[],
+  { skipLocked = false } = {}
+) => {
   const ids = attempts.flatMap(({ codeVerificationId, socialVerificationId }) =>
     socialVerificationId ? [codeVerificationId, socialVerificationId] : [codeVerificationId]
   );
@@ -95,7 +100,11 @@ const deleteRecords = async (transaction: CommonQueryMethods, attempts: readonly
 
   return transaction.any<ProofRecord>(sql`
     delete from ${records.table}
-    where ${records.fields.id} in (${sql.join(ids, sql`, `)})
+    where ${records.fields.id} in (
+      select ${records.fields.id} from ${records.table}
+      where ${records.fields.id} in (${sql.join(ids, sql`, `)})
+      for update ${skipLocked ? sql`skip locked` : sql``}
+    )
     returning ${records.fields.id}, ${records.fields.data}
   `);
 };
@@ -183,12 +192,18 @@ export class AccountLinkAttemptQueries {
     `);
 
   /** Note that the code of the attempt was given back, once. */
-  public readonly setCodeVerified = async (attemptId: string, record: ProofRecord) =>
+  public readonly setCodeVerified = async (
+    attemptId: string,
+    userId: string,
+    record: ProofRecord
+  ) =>
     this.pool.transaction(async (transaction) => {
+      await lockUser(transaction, userId);
       const { rowCount } = await transaction.query(sql`
         update ${table}
         set ${fields.codeVerifiedAt} = clock_timestamp()
         where ${fields.id} = ${attemptId}
+          and ${fields.userId} = ${userId}
           and ${fields.codeVerificationId} = ${record.id}
           and ${fields.codeVerifiedAt} is null
           and ${isOpen}
@@ -200,6 +215,8 @@ export class AccountLinkAttemptQueries {
   /** Send the user to the provider: only with the code of the same attempt. Replaces an earlier try. */
   public readonly startSocial = async (attemptId: string, userId: string, record: ProofRecord) =>
     this.pool.transaction(async (transaction) => {
+      await lockUser(transaction, userId);
+
       const attempt = await transaction.maybeOne<ProofIds>(sql`
         select ${fields.codeVerificationId}, ${fields.socialVerificationId}
         from ${table}
@@ -226,12 +243,18 @@ export class AccountLinkAttemptQueries {
     });
 
   /** Note that the provider said who it is, once. */
-  public readonly setSocialVerified = async (attemptId: string, record: ProofRecord) =>
+  public readonly setSocialVerified = async (
+    attemptId: string,
+    userId: string,
+    record: ProofRecord
+  ) =>
     this.pool.transaction(async (transaction) => {
+      await lockUser(transaction, userId);
       const { rowCount } = await transaction.query(sql`
         update ${table}
         set ${fields.socialVerifiedAt} = clock_timestamp()
         where ${fields.id} = ${attemptId}
+          and ${fields.userId} = ${userId}
           and ${fields.socialVerificationId} = ${record.id}
           and ${fields.codeVerifiedAt} is not null
           and ${fields.socialVerifiedAt} is null
@@ -359,7 +382,8 @@ export class AccountLinkAttemptQueries {
    * Empty the address and drop the proofs of attempts that are over, and delete what nobody asks for
    * any more: 30 days after the acknowledgement, or after a day when no notice ever went out. All
    * other rows stay as long as the user does. Runs inside the calls that touch an attempt anyway,
-   * there is no worker. A row that a write holds is skipped, and a failure never fails the call.
+   * there is no worker. It locks rows of many users, so it waits for none of them: a row that somebody
+   * holds is skipped. A failure never fails the call.
    */
   public readonly cleanUp = async () =>
     trySafe(
@@ -374,7 +398,8 @@ export class AccountLinkAttemptQueries {
           )
           returning ${fields.codeVerificationId}, ${fields.socialVerificationId}
         `);
-        await deleteRecords(transaction, over);
+        // A proof that is skipped here goes when it expires, like every verification record
+        await deleteRecords(transaction, over, { skipLocked: true });
         await transaction.query(sql`
           delete from ${table}
           where ${fields.id} in (

@@ -435,7 +435,7 @@ describe('the user APIs with ACCOUNT_LINK_ONLY', () => {
       expect(passcodes.verifyPasscode).not.toHaveBeenCalled();
 
       await expect(steps.verifyCode()).resolves.toMatchObject({ status: 200 });
-      expect(attempts.setCodeVerified).toHaveBeenCalledWith('event-1', {
+      expect(attempts.setCodeVerified).toHaveBeenCalledWith('event-1', user.id, {
         id: 'code-record',
         data: codeData,
       });
@@ -519,7 +519,7 @@ describe('the user APIs with ACCOUNT_LINK_ONLY', () => {
         state: 'state-1',
         redirectUri,
       });
-      expect(attempts.setSocialVerified).toHaveBeenCalledWith('event-1', {
+      expect(attempts.setSocialVerified).toHaveBeenCalledWith('event-1', user.id, {
         id: 'social-record',
         data: { ...socialData, socialUserInfo },
       });

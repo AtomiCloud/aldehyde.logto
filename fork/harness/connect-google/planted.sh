@@ -28,6 +28,10 @@ plant "the code before the provider" "${queries}" \
   "/startSocial = async/,/for update/ s/and \\$\{fields.codeVerifiedAt\} is not null//" "${database_test}"
 plant "one answer of the provider per start" "${queries}" \
   "/setSocialVerified = async/,/isOpen/ s/and \\$\{fields.socialVerifiedAt\} is null//" "${database_test}"
+for step in startSocial setCodeVerified setSocialVerified; do
+  plant "the user's row first in ${step}" "${queries}" "/${step} = async/,/sql/ s/await lockUser\(transaction, userId\);//" "${database_test}"
+done
+plant "cleaning up waits for no proof" "${queries}" 's/skipLocked: true/skipLocked: false/' "${database_test}"
 plant "cleaning up waits for nobody" "${queries}" 's/for update skip locked/for update/' "${database_test}"
 plant "a sign-in links only the email of the user" "build/queries/user.js" 's/target === accountLinkTarget/false/' "${database_test}"
 

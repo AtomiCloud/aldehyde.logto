@@ -226,7 +226,11 @@ export default function accountLinkRoutes<T extends UserRouter>(
         },
         record.verify(identifier, code)
       );
-      await accountLinkAttempts.setCodeVerified(attempt.id, toProof(record.toJson()));
+      await accountLinkAttempts.setCodeVerified(
+        attempt.id,
+        attempt.userId,
+        toProof(record.toJson())
+      );
 
       ctx.body = { verificationRecordId: verificationId };
     }
@@ -329,7 +333,11 @@ export default function accountLinkRoutes<T extends UserRouter>(
       );
 
       await record.verify(ctx, tenant, connectorData, 'verificationRecord');
-      await accountLinkAttempts.setSocialVerified(attempt.id, toProof(record.toJson()));
+      await accountLinkAttempts.setSocialVerified(
+        attempt.id,
+        attempt.userId,
+        toProof(record.toJson())
+      );
 
       ctx.body = { verificationRecordId };
     }
