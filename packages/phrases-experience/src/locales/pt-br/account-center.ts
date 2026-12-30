@@ -172,6 +172,13 @@ const account_center = {
     remove_confirmation_description:
       'Se você remover {{connector}}, talvez não consiga entrar com essa conta até adicioná-la novamente.',
   },
+  connect: {
+    title: 'Conectar outra forma de entrar',
+    description:
+      'Primeiro enviamos um código para {{email}}. Depois você escolhe sua conta {{connector}}.',
+    no_email:
+      'Sua conta não tem um endereço de e-mail para o qual enviar um código. Escreva para o suporte.',
+  },
   password: {
     title: 'Definir senha',
     description: 'Crie uma nova senha para proteger sua conta.',

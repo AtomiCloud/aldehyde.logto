@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- Locale catalog mirrors the complete Account Center phrase schema. */
 const account_center = {
   home: {
     title: 'Page not found',
@@ -168,6 +169,11 @@ const account_center = {
     remove_confirmation_description:
       'If you remove {{connector}}, you may not be able to sign in with it until you add it back again.',
   },
+  connect: {
+    title: 'Connect another sign-in',
+    description: 'First we send a code to {{email}}. Then you choose your {{connector}} account.',
+    no_email: 'Your account has no email address that we could send a code to. Write to support.',
+  },
   password: {
     title: 'Set password',
     description: 'Create a new password to secure your account.',
@@ -300,3 +306,4 @@ const account_center = {
 };
 
 export default Object.freeze(account_center);
+/* eslint-enable max-lines */

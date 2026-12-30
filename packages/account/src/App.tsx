@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- the file of upstream, which is at the limit */
 import LogtoSignature from '@experience/shared/components/LogtoSignature';
 import { ReservedScope, UserScope } from '@logto/core-kit';
 import { LogtoProvider, useLogto } from '@logto/react';
@@ -49,6 +50,7 @@ import {
   socialRoutePrefix,
 } from './constants/routes';
 import initI18n from './i18n/init';
+import AccountLinkMain from './pages/AccountLink/AccountLinkMain';
 import BackupCodeBinding from './pages/BackupCodeBinding';
 import BackupCodeView from './pages/BackupCodeView';
 import Email from './pages/Email';
@@ -68,6 +70,7 @@ import UpdateSuccess from './pages/UpdateSuccess';
 import Username from './pages/Username';
 import { useAuthRedirect } from './use-auth-redirect';
 import { accountCenterBasePath, handleAccountCenterRoute } from './utils/account-center-route';
+import { getAccountLink } from './utils/account-link';
 import { getAccountTabSettings } from './utils/account-tabs';
 import {
   discardPendingStepUpOnBackForwardRestore,
@@ -82,7 +85,7 @@ handleAccountCenterRoute();
 void initI18n();
 discardPendingStepUpOnBackForwardRestore();
 
-export const Main = () => {
+const AccountCenterMain = () => {
   const params = new URLSearchParams(window.location.search);
   const { pathname } = window.location;
   const isAccountRoot =
@@ -216,6 +219,13 @@ export const Main = () => {
   );
 };
 
+/** AtomiCloud fork: with `ACCOUNT_LINK_ONLY` another, much smaller account center. */
+export const Main = () => {
+  const accountLink = getAccountLink();
+
+  return accountLink ? <AccountLinkMain {...accountLink} /> : <AccountCenterMain />;
+};
+
 const Layout = () => {
   const { accountCenterSettings, experienceSettings, isLoadingExperience, theme, platform } =
     useContext(PageContext);
@@ -223,7 +233,10 @@ const Layout = () => {
   const hideLogtoBranding = isLoadingExperience || experienceSettings?.hideLogtoBranding === true;
   const { pathname } = useLocation();
   const accountNavItems = useMemo(
-    () => getAccountTabSettings({ accountCenterSettings, experienceSettings }).navItems,
+    () =>
+      getAccountLink()
+        ? []
+        : getAccountTabSettings({ accountCenterSettings, experienceSettings }).navItems,
     [accountCenterSettings, experienceSettings]
   );
   const isFullPage = accountNavItems.some(({ to }) => to === pathname);
@@ -318,3 +331,4 @@ const App = () => (
 );
 
 export default App;
+/* eslint-enable max-lines */

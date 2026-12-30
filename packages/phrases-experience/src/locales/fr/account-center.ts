@@ -176,6 +176,13 @@ const account_center = {
     remove_confirmation_description:
       "Si vous supprimez {{connector}}, vous ne pourrez peut-être plus vous connecter avec ce compte avant de l'ajouter à nouveau.",
   },
+  connect: {
+    title: 'Associer un autre moyen de connexion',
+    description:
+      "Nous envoyons d'abord un code à {{email}}. Vous choisissez ensuite votre compte {{connector}}.",
+    no_email:
+      "Votre compte n'a pas d'adresse e-mail à laquelle envoyer un code. Écrivez au support.",
+  },
   password: {
     title: 'Définir le mot de passe',
     description: 'Créez un nouveau mot de passe pour sécuriser votre compte.',

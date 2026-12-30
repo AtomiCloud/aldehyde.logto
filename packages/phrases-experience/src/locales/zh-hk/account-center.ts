@@ -157,6 +157,11 @@ const account_center = {
     remove_confirmation_description:
       '如果你移除 {{connector}}，在重新加入之前，你可能無法再透過它登入。',
   },
+  connect: {
+    title: '連接其他登入方式',
+    description: '我們會先向 {{email}} 發送驗證碼，然後請選擇你的 {{connector}} 帳戶。',
+    no_email: '你的帳戶沒有可接收驗證碼的電郵地址。請聯絡客服。',
+  },
   password: {
     title: '設定密碼',
     description: '建立新密碼以保障你的帳戶安全。',

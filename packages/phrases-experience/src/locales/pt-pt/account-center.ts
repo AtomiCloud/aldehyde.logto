@@ -172,6 +172,13 @@ const account_center = {
     remove_confirmation_description:
       'Se remover {{connector}}, poderá deixar de conseguir iniciar sessão com esta conta até a adicionar novamente.',
   },
+  connect: {
+    title: 'Ligar outra forma de iniciar sessão',
+    description:
+      'Primeiro enviamos um código para {{email}}. Depois escolhe a sua conta {{connector}}.',
+    no_email:
+      'A sua conta não tem um endereço de e-mail para o qual enviar um código. Escreva para o suporte.',
+  },
   password: {
     title: 'Definir palavra-passe',
     description: 'Crie uma nova palavra-passe para proteger a sua conta.',

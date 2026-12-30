@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- Locale catalog mirrors the complete Account Center phrase schema. */
 const account_center = {
   home: {
     title: 'صفحه یافت نشد',
@@ -165,6 +166,11 @@ const account_center = {
     remove_confirmation_description:
       'اگر {{connector}} را حذف کنید، تا زمانی که دوباره آن را اضافه نکنید ممکن است نتوانید با آن وارد شوید.',
   },
+  connect: {
+    title: 'اتصال روش ورود دیگر',
+    description: 'ابتدا کدی به {{email}} می‌فرستیم. سپس حساب {{connector}} خود را انتخاب می‌کنید.',
+    no_email: 'حساب شما نشانی ایمیلی ندارد که بتوانیم کد را به آن بفرستیم. به پشتیبانی پیام دهید.',
+  },
   password: {
     title: 'تنظیم رمز عبور',
     description: 'برای ایمن‌سازی حساب خود یک رمز عبور جدید ایجاد کنید.',
@@ -297,3 +303,4 @@ const account_center = {
 };
 
 export default Object.freeze(account_center);
+/* eslint-enable max-lines */

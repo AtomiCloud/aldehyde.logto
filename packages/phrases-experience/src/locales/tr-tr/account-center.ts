@@ -170,6 +170,12 @@ const account_center = {
     remove_confirmation_description:
       '{{connector}} kaldırılırsa, yeniden ekleyene kadar bu hesapla oturum açamayabilirsiniz.',
   },
+  connect: {
+    title: 'Başka bir giriş yöntemi bağla',
+    description:
+      'Önce {{email}} adresine bir kod göndeririz. Sonra {{connector}} hesabınızı seçersiniz.',
+    no_email: 'Hesabınızda kod gönderebileceğimiz bir e-posta adresi yok. Desteğe yazın.',
+  },
   password: {
     title: 'Şifreyi ayarla',
     description: 'Hesabını korumak için yeni bir şifre oluştur.',

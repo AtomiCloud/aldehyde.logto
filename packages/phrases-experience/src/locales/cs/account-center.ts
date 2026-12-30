@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- Locale catalog mirrors the complete Account Center phrase schema. */
 const account_center = {
   home: {
     title: 'Stránka nenalezena',
@@ -167,6 +168,12 @@ const account_center = {
     remove_confirmation_description:
       'Pokud odstraníš {{connector}}, nebude možné se s ním přihlásit, dokud ho znovu nepropojíš.',
   },
+  connect: {
+    title: 'Připojit další způsob přihlášení',
+    description: 'Nejprve pošleme kód na {{email}}. Potom vyberete svůj účet {{connector}}.',
+    no_email:
+      'Váš účet nemá e-mailovou adresu, na kterou bychom mohli poslat kód. Napište podpoře.',
+  },
   password: {
     title: 'Nastavit heslo',
     description: 'Vytvoř nové heslo pro zabezpečení svého účtu.',
@@ -298,3 +305,4 @@ const account_center = {
 };
 
 export default Object.freeze(account_center);
+/* eslint-enable max-lines */

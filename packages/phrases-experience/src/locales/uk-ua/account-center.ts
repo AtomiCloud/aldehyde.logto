@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- Locale catalog mirrors the complete Account Center phrase schema. */
 const account_center = {
   home: {
     title: 'Сторінку не знайдено',
@@ -169,6 +170,13 @@ const account_center = {
     remove_confirmation_description:
       'Якщо ви видалите {{connector}}, можливо, ви не зможете входити через нього, доки не додасте його знову.',
   },
+  connect: {
+    title: 'Підключити інший спосіб входу',
+    description:
+      'Спочатку ми надішлемо код на {{email}}. Потім ви виберете свій обліковий запис {{connector}}.',
+    no_email:
+      'У вашому обліковому записі немає електронної адреси, на яку можна надіслати код. Напишіть у підтримку.',
+  },
   password: {
     title: 'Встановити пароль',
     description: 'Створіть новий пароль, щоб захистити свій обліковий запис.',
@@ -299,3 +307,4 @@ const account_center = {
 };
 
 export default Object.freeze(account_center);
+/* eslint-enable max-lines */

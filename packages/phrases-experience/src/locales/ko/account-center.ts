@@ -165,6 +165,11 @@ const account_center = {
     remove_confirmation_description:
       '{{connector}}을(를) 제거하면 다시 추가하기 전까지 해당 계정으로 로그인하지 못할 수 있습니다.',
   },
+  connect: {
+    title: '다른 로그인 방법 연결',
+    description: '먼저 {{email}}(으)로 코드를 보냅니다. 그다음 {{connector}} 계정을 선택합니다.',
+    no_email: '계정에 코드를 받을 이메일 주소가 없습니다. 고객 지원에 문의하세요.',
+  },
   password: {
     title: '비밀번호 설정',
     description: '계정을 안전하게 보호할 새 비밀번호를 만들어 주세요.',

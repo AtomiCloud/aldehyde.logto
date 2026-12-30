@@ -87,8 +87,13 @@ export type AccountCenterSsrSignInExperience = Pick<SignInExperience, 'color'>;
 export type AccountCenterSsrData = {
   brand?: ExperienceBrand;
   loaders?: ExperienceLoaders;
+  /**
+   * AtomiCloud fork: only this provider can be connected, and the page goes to `returnUrl` at the
+   * end. Everything else of the account center is closed.
+   */
+  accountLink?: { target: string; returnUrl: string };
   signInExperience: {
-    data: AccountCenterSsrSignInExperience;
+    data?: AccountCenterSsrSignInExperience;
   };
 };
 
