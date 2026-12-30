@@ -98,3 +98,30 @@ describe('the events of ACCOUNT_LINK_ONLY for the receiver of the notice', () =>
     expect(error.code).toMatch(/^user\.account_link_event_/);
   });
 });
+
+describe('the events of ACCOUNT_LINK_ONLY in another tenant than `default`', () => {
+  // The real queries over an empty database: a look for the user would say that it is gone
+  const tenant = new MockTenant();
+  const requester = createRequester({
+    authedRoutes: adminUserAccountLinkEventRoutes,
+    tenantContext: tenant,
+  });
+
+  it('are all unknown, for every user', async () => {
+    const answer: Answer = await requester.get(path);
+
+    expect(tenant.queries.accountLinkAttempts.tenantId).toBe(tenant.id);
+    expect({ status: answer.status, body: answer.body }).toEqual({
+      status: 200,
+      body: { state: 'unknown' },
+    });
+  });
+
+  it('are not acknowledged, and nobody is called gone', async () => {
+    const acknowledge = tenant.queries.accountLinkAttempts.acknowledge('user-1', 'event-1', 'over');
+    await expect(acknowledge).rejects.toMatchObject({ code: 'user.account_link_event_unknown' });
+    await expect(
+      requester.post(`${path}/acknowledgement`).send({ state: 'over' })
+    ).resolves.toMatchObject({ status: 404 });
+  });
+});

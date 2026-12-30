@@ -128,7 +128,7 @@ export const createRouters = (
   userRouter.use(koaOidcAuth(tenant));
   if (accountLink) {
     // AtomiCloud fork: first of all, so that no route is reachable that is not in its list
-    userRouter.use(koaAccountLinkOnly(tenant.queries));
+    userRouter.use(koaAccountLinkOnly(tenant));
   }
   userRouter.use(koaEmailI18n(tenant.queries));
   // TODO(LOG-10147): Rename to koaApiHooks, this middleware is used for both management API and user API

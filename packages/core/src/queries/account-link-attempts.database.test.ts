@@ -78,7 +78,7 @@ describeWithDatabase('the attempts to connect a social account (Postgres)', () =
     url.username = role.dbUser;
     url.password = role.dbUserPassword;
     pool = await createPool(url.href, options);
-    attempts = new AccountLinkAttemptQueries(pool);
+    attempts = new AccountLinkAttemptQueries(pool, defaultTenantId);
     users = createUserQueries(pool, target);
   });
   /* eslint-enable @silverhand/fp/no-let, @silverhand/fp/no-mutation */
@@ -98,6 +98,9 @@ describeWithDatabase('the attempts to connect a social account (Postgres)', () =
     return { id, email: `${id}@example.test` };
   };
   type TestUser = Awaited<ReturnType<typeof createUser>>;
+
+  const writeGoogle = async (id: string, userId: string) =>
+    users.updateUserById(id, { identities: { google: { userId } } });
 
   const start = async ({ id: userId, email }: TestUser, sessionUid = 'session') =>
     attempts.start({
@@ -565,6 +568,38 @@ describeWithDatabase('the attempts to connect a social account (Postgres)', () =
       await expect(google(other.id)).resolves.toBeUndefined();
     });
 
+    it.each([
+      ['a backslash', String.raw`sub\back\\slash\101\u00`, String.raw`sub\back\slash\101\u00`],
+      ['letters outside ASCII', 'sub-é-名', 'sub-e-名'],
+      ['another case', 'sub-Case', 'sub-case'],
+      ['spaces', 'sub-space ', 'sub-space'],
+    ])('takes the ID of the provider as it is: %s', async (_, sub, similar) => {
+      const user = await createUser();
+      const other = await createUser();
+
+      await writeGoogle(user.id, sub);
+      await expect(google(user.id)).resolves.toBe(sub);
+      await expect(writeGoogle(other.id, sub)).rejects.toMatchObject({ constraint: indexName });
+      await writeGoogle(other.id, similar);
+      await expect(google(other.id)).resolves.toBe(similar);
+    });
+
+    it('takes the same Google account once in every tenant', async () => {
+      const sub = 'sub-of-two-tenants';
+      const insert = async (tenantId: string) =>
+        admin.query(sql`
+          insert into users (tenant_id, id, identities) values (
+            ${tenantId}, ${`link-${generateStandardId()}`},
+            ${JSON.stringify({ google: { userId: sub } })}::jsonb
+          )
+        `);
+
+      await insert(defaultTenantId);
+      await insert(adminTenantId);
+      await expect(insert(defaultTenantId)).rejects.toMatchObject({ constraint: indexName });
+      await expect(insert(adminTenantId)).rejects.toMatchObject({ constraint: indexName });
+    });
+
     it('writes one attempt once, and one of two attempts of a user', async () => {
       for (const _ of rounds) {
         const user = await createUser();
@@ -616,8 +651,29 @@ describeWithDatabase('the attempts to connect a social account (Postgres)', () =
           status: 404,
         });
       }
-      // The user of the other tenant is no user of this one
-      await expect(attempts.getState(`link-${elsewhere}`, attemptElsewhere)).rejects.toMatchObject({
+    });
+
+    it('says in another tenant that it knows no event, never that a user is gone', async () => {
+      const pending = await prepare(await createUser());
+      const gone = await prepare(await createUser());
+      await users.deleteUserById(gone.userId);
+      // Its pool would see every row, and still it does not look
+      const elsewhere = new AccountLinkAttemptQueries(admin, adminTenantId);
+
+      for (const { userId, id } of [pending, gone, { userId: 'nobody', id: 'never-there' }]) {
+        await expect(elsewhere.getState(userId, id)).resolves.toEqual({ state: 'unknown' });
+        await expect(elsewhere.acknowledge(userId, id, 'over')).rejects.toMatchObject({
+          code: 'user.account_link_event_unknown',
+          status: 404,
+        });
+      }
+
+      // Nothing was changed by that, and the right tenant still gives the right answers
+      await expect(acknowledgedAt(pending.id)).resolves.toBeNull();
+      await expect(state(pending)).resolves.toBe('open');
+      await attempts.commit(pending);
+      await expect(state(pending)).resolves.toBe('committed');
+      await expect(attempts.getState(gone.userId, gone.id)).rejects.toMatchObject({
         code: 'user.user_not_exist',
         status: 404,
       });

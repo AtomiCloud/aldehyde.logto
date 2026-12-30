@@ -19,6 +19,8 @@ plant "a checked social proof" "${queries}" "${of_commit} s/and \\$\{fields.soci
 plant "a notice that went out" "${queries}" "${of_commit} s/and \\$\{fields.noticeAt\} is not null//" "${database_test}"
 plant "a new attempt ends the old" "${queries}" '/start = async/,/deleteRecords/ s/set \$\{fields.email\} = null/set ${fields.target} = ${target}/' "${database_test}"
 plant "unknown is not over" "${queries}" "s/state: 'unknown'/state: 'over'/" "${database_test}"
+plant "another tenant knows no event" "${queries}" "s/isAccountLinkTenant\(this\.tenantId\)$/true/" "${database_test}"
+plant "another tenant acknowledges nothing" "${queries}" "s/assertThat\(isAccountLinkTenant\(this\.tenantId\)/void (isAccountLinkTenant(this.tenantId)/" "${database_test}"
 plant "only the state that it has is acknowledged" "${queries}" 's/present\.state === state/true/' "${database_test}"
 plant "what the receiver may know stays" "${queries}" 's/\$\{fields.noticeAt\} is null and \$\{fields.createdAt\} </${fields.createdAt} </' "${database_test}"
 plant "no link of the provider yet" "${queries}" 's/!user\.identities\[target\]/true/' "${database_test}"
@@ -47,6 +49,8 @@ notice="build/libraries/account-link-notice.js"
 notice_test="build/libraries/account-link-notice.test.js"
 
 plant "the allow-list" "${allowed}" 's/assertThat\(allowedRequests/void (allowedRequests/' "${routes_test}"
+plant "one tenant only" "${allowed}" 's/assertThat\(isAccountLinkTenant/void (isAccountLinkTenant/' "${routes_test}"
+plant "the tenant is \`default\`" build/utils/account-link-config.js 's/tenantId === defaultTenantId/true/' build/utils/account-link-config.test.js
 plant "only the method in the list" "${allowed}" "s/'POST \/my-account\/identities',/'POST \/my-account\/identities', 'PUT \/my-account\/identities',/" "${routes_test}"
 plant "no test account in the APIs" "${allowed}" 's/customData\.testAccount !== true/true/' "${routes_test}"
 plant "a session" "${routes}" 's/assertThat\(sessionUid, /void (sessionUid, /' "${routes_test}"
@@ -104,10 +108,21 @@ export NODE_OPTIONS="${core_options}"
 # The unique index is in the database, not in the code
 psql_q() { docker exec "${container}" psql -qAtU postgres logto -c "$1"; }
 index="$(psql_q "select indexdef from pg_indexes where indexname = 'users__identities_google_user_id'")"
-psql_q 'drop index users__identities_google_user_id'
-if pnpm exec jest --runInBand --forceExit "${database_test}" >"${work}/planted" 2>&1; then echo "FAIL: green without the unique index"; exit 1; fi
-grep -E '^Tests: +[0-9]+ failed.* passed' "${work}/planted" || { cat "${work}/planted"; echo "FAIL: broken without the unique index"; exit 1; }
-echo "red without: the unique index over Google's subject"
-psql_q "delete from users where id like 'link-%'"
-psql_q "${index}"
-planted=$((planted + 1))
+# plant_index <what> <the index instead, or nothing>
+plant_index() {
+  psql_q 'drop index users__identities_google_user_id'
+  if [[ -n "$2" ]]; then psql_q "$2"; fi
+  if pnpm exec jest --runInBand --forceExit "${database_test}" >"${work}/planted" 2>&1; then echo "FAIL: green without: $1"; exit 1; fi
+  grep -E '^Tests: +[0-9]+ failed.* passed' "${work}/planted" || { cat "${work}/planted"; echo "FAIL: broken without: $1"; exit 1; }
+  echo "red without: $1"
+  psql_q "delete from users where id like 'link-%'"
+  psql_q 'drop index if exists users__identities_google_user_id'
+  psql_q "${index}"
+  planted=$((planted + 1))
+}
+unique='create unique index users__identities_google_user_id on users'
+id="identities->'google'->>'userId'"
+plant_index "the unique index over Google's subject" ""
+plant_index "a backslash is a backslash" "${unique} (tenant_id, sha256(decode(${id}, 'escape'))) where ${id} is not null"
+plant_index "the ID as it is, in its own case" "${unique} (tenant_id, sha256(decode(replace(lower(${id}), '\', '\\\\'), 'escape'))) where ${id} is not null"
+plant_index "one user per tenant, not of the instance" "${unique} (sha256(decode(replace(${id}, '\', '\\\\'), 'escape'))) where ${id} is not null"

@@ -4,7 +4,14 @@
  * `ACCOUNT_LINK_ONLY` is the target of that provider. Unset or empty means plain upstream Logto. The
  * other values are required with it. A wrong value stops the service at start.
  */
+import { defaultTenantId } from '@logto/schemas';
 import { trySafe } from '@silverhand/essentials';
+
+/**
+ * The one tenant where an account can be linked, and whose events the receiver of the notice can ask
+ * for. Every other tenant of the instance refuses, whatever is there.
+ */
+export const isAccountLinkTenant = (tenantId: string) => tenantId === defaultTenantId;
 
 /** Only `google`: the unique index `users__identities_google_user_id` stands for no other target. */
 const supportedTarget = 'google';

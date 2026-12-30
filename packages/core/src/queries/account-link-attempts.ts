@@ -35,6 +35,7 @@ import {
 } from '#src/errors/RequestError/account-link.js';
 import RequestError from '#src/errors/RequestError/index.js';
 import { buildProviderAlreadyLinkedError } from '#src/errors/RequestError/provider-already-linked.js';
+import { isAccountLinkTenant } from '#src/utils/account-link-config.js';
 import assertThat from '#src/utils/assert-that.js';
 import { convertToIdentifiers } from '#src/utils/sql.js';
 
@@ -138,7 +139,10 @@ const isLockTimeout = (error: unknown) =>
   typeof error === 'object' && error !== null && 'code' in error && error.code === '55P03';
 
 export class AccountLinkAttemptQueries {
-  constructor(public readonly pool: CommonQueryMethods) {}
+  constructor(
+    public readonly pool: CommonQueryMethods,
+    public readonly tenantId: string
+  ) {}
 
   /**
    * Start an attempt with the code that was just sent. A user has at most one attempt per session
@@ -355,18 +359,25 @@ export class AccountLinkAttemptQueries {
    * What became of an attempt, for the receiver of the notice. Waits for a write that is under way:
    * `over` is only said of a row that is there and can not be committed any more.
    *
+   * Another tenant knows no event at all, and looks for no user: "the user is gone" is a proof for the
+   * receiver, so it only comes from the tenant where the user would be.
+   *
    * @throws {RequestError} 404 if the user is gone, 503 if the user's row is not free in 2 seconds.
    */
-  public readonly getState = async (userId: string, id: string) =>
-    this.withLockedUser(userId, async (transaction) => readState(transaction, userId, id));
+  public readonly getState = async (userId: string, id: string): Promise<AccountLinkState> =>
+    isAccountLinkTenant(this.tenantId)
+      ? this.withLockedUser(userId, async (transaction) => readState(transaction, userId, id))
+      : { state: 'unknown' };
 
   /**
    * The receiver of the notice has stored what became of the attempt, so the row may go some day.
    *
    * @throws {RequestError} 409 if the attempt is open or in the other state, 404 if it is unknown.
    */
-  public readonly acknowledge = async (userId: string, id: string, state: 'committed' | 'over') =>
-    this.withLockedUser(userId, async (transaction) => {
+  public readonly acknowledge = async (userId: string, id: string, state: 'committed' | 'over') => {
+    assertThat(isAccountLinkTenant(this.tenantId), buildAccountLinkEventUnknownError());
+
+    return this.withLockedUser(userId, async (transaction) => {
       const present = await readState(transaction, userId, id);
       assertThat(present.state !== 'unknown', buildAccountLinkEventUnknownError());
       assertThat(present.state === state, buildAccountLinkEventStateError());
@@ -377,6 +388,7 @@ export class AccountLinkAttemptQueries {
         where ${fields.id} = ${id}
       `);
     });
+  };
 
   /**
    * Empty the address and drop the proofs of attempts that are over, and delete what nobody asks for

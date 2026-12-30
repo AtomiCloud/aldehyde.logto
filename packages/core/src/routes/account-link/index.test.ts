@@ -5,6 +5,8 @@ import {
   AccountCenterControlValue,
   ConnectorType,
   VerificationType,
+  adminTenantId,
+  defaultTenantId,
   type AccountCenter,
   type AccountLinkAttempt,
   type Identity,
@@ -146,7 +148,7 @@ const passcodes = {
   buildVerificationCodeContext: jest.fn(async () => ({})),
 };
 
-const createUserRouter = (accountLink?: typeof config) => {
+const createUserRouter = (accountLink?: typeof config, tenantId = defaultTenantId) => {
   const tenant = new MockTenant(
     provider,
     {
@@ -168,6 +170,8 @@ const createUserRouter = (accountLink?: typeof config) => {
       passcodes,
     } as unknown as Partial2<Libraries>
   );
+  // eslint-disable-next-line @silverhand/fp/no-mutation -- the mock has one fixed ID
+  tenant.id = tenantId;
   // The routers are in a fixed order, the one of the users is the last
   const router = createRouters(tenant, accountLink).at(-1) as UserRouter | undefined;
 
@@ -317,6 +321,26 @@ describe('the user APIs with ACCOUNT_LINK_ONLY', () => {
       await expect(send(method === 'GET' ? 'get' : 'post', path, {})).resolves.toMatchObject(
         forbidden
       );
+    });
+
+    it.each([adminTenantId, 'other'])('answers 403 to everything in the tenant %s', async (id) => {
+      const app = createRequest(createUserRouter(config, id));
+      const answers = await Promise.all(
+        allowed.map(async (line) => {
+          const [method, path = ''] = line.split(' ');
+          const answer: Answer = await app[method === 'GET' ? 'get' : 'post'](path).set(
+            'authorization',
+            'Bearer token'
+          );
+          return { status: answer.status, body: { code: answer.body.code } };
+        })
+      );
+
+      expect(answers).toEqual(allowed.map(() => forbidden));
+      expect(findUserById).not.toHaveBeenCalled();
+      expect(attempts.start).not.toHaveBeenCalled();
+      expect(attempts.findOpen).not.toHaveBeenCalled();
+      expectNothingSent();
     });
 
     it('is not there without the switch, and the APIs are those of upstream', async () => {

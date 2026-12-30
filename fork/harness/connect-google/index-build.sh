@@ -186,6 +186,16 @@ good_index_stays() {
   deploy || bad 'the second deploy fails'
   [[ "$(oid)" == "${before}" && "$(state)" == tttt ]] || bad 'the good index was made again'
 }
+# The build itself is changed here, to make an index that lets two users share an account
+another_is_made() {
+  start 'the build makes another index than ours'
+  cp "${script}" "${work}/true-build"
+  sed -i -E 's/create unique index concurrently/create index concurrently/' "${script}"
+  ! cmp -s "${script}" "${work}/true-build" || bad 'the build was not changed'
+  if deploy; then bad 'the deploy ends well'; fi
+  cp "${work}/true-build" "${script}"
+  says 'it is not the one we need'
+}
 nothing_told() {
   scenario='what is told'
   ! grep -qF "${raw_id}" "${work}/all-output" || bad 'the Google id is in the output of the deploy'
@@ -194,7 +204,7 @@ nothing_told() {
   # Else the log would prove nothing: it does tell of the refused build and the refused write
   [[ "$(grep -cE 'DETAIL: +Key \(tenant_id, ' "${work}/log")" -ge 2 ]] || bad 'the log of Postgres does not show the refusals'
 }
-all=(pair_is_there pair_comes_after_the_count build_is_ended build_and_cleaning_are_ended program_is_killed index_is_not_ready good_index_stays index_is_another nothing_told)
+all=(pair_is_there pair_comes_after_the_count build_is_ended build_and_cleaning_are_ended program_is_killed index_is_not_ready good_index_stays index_is_another another_is_made nothing_told)
 for each in "${all[@]}"; do "${each}"; done
 [[ "${wrong}" == 0 ]] || { echo "FAIL: ${wrong} wrong"; exit 1; }
 echo "GOOD: ${#all[@]} ways that the index is made or refused"

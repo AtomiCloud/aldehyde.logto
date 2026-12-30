@@ -1,4 +1,6 @@
-import { readAccountLinkConfig } from './account-link-config.js';
+import { adminTenantId, defaultTenantId } from '@logto/schemas';
+
+import { isAccountLinkTenant, readAccountLinkConfig } from './account-link-config.js';
 
 const env = {
   ACCOUNT_LINK_ONLY: 'google',
@@ -6,6 +8,15 @@ const env = {
   ACCOUNT_LINK_NOTICE_KEY: 'k'.repeat(32),
   ACCOUNT_LINK_RETURN_URL: 'https://app.example.test/profile',
 };
+
+describe('isAccountLinkTenant', () => {
+  it('is one tenant only', () => {
+    expect(isAccountLinkTenant(defaultTenantId)).toBe(true);
+    expect([adminTenantId, 'other', 'Default', ''].some((id) => isAccountLinkTenant(id))).toBe(
+      false
+    );
+  });
+});
 
 describe('readAccountLinkConfig', () => {
   it('is off when unset or empty, whatever the other values are', () => {

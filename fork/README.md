@@ -11,7 +11,10 @@ is upstream, unmodified, so an upstream merge stays cheap.
 
 With `ACCOUNT_LINK_ONLY=google` the account center does one thing: a user connects a Google account,
 also one with another address. First a code goes to the present email of the account, then the user
-goes to Google. Without the variable nothing changes. It holds for every tenant of the instance.
+goes to Google. Without the variable nothing changes.
+
+Only the tenant `default` can connect an account. The user APIs of every other tenant answer 403 to
+everything while the variable is set, and the rule for a sign-in below holds there too.
 
 | Variable | |
 |---|---|
@@ -31,12 +34,14 @@ A wrong or missing value stops the start.
   HMAC-SHA256 of `<timestamp>.<body>`). Only 200 with `{"accepted":true}` within 3 seconds lets the
   link be written.
 - **What became of it**: `GET /api/users/:userId/account-link-events/:eventId` answers `committed`,
-  `open`, `over` or `unknown`. An event that went out in a notice stays until 30 days after its
+  `open`, `over` or `unknown`. 404 `user.user_not_exist` means that the user is gone; it only comes
+  from the tenant `default`, every other one answers `unknown` before it looks. An event that went out in a notice stays until 30 days after its
   `POST …/acknowledgement`. Both are there without the variable too.
 - **A sign-in** adds Google to an existing account only when the address that Google checked is the
   email of the account.
 - **One Google account opens one user**: a unique index, which stands without the variable too. Its
-  alteration stops with a count when two users share a Google account already.
+  alteration stops with a count when two users share a Google account already. The index has the
+  SHA-256 of Google's ID, because Postgres writes the key of a refused row into its log.
 - Tests: core and account unit tests; `fork/harness/connect-google.sh` with a real Postgres;
   `fork/harness/connect-google/prove-in-browser.sh` with a real browser and stand-ins.
 

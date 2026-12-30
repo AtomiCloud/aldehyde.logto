@@ -78,7 +78,9 @@ create index users__username_lower
   on users (tenant_id, username_lower)
   where username_lower is not null;
 
-/* AtomiCloud fork: one Google account opens at most one user of a tenant, whoever writes the link. */
+/* AtomiCloud fork: one Google account opens at most one user of a tenant, whoever writes the link. The
+   index has the SHA-256 of the ID: Postgres writes the key of a refused row into its log. The bytes
+   are those of the text as it is. `decode` reads a backslash as an escape, so each one is doubled. */
 create unique index users__identities_google_user_id
-  on users (tenant_id, (identities->'google'->>'userId'))
+  on users (tenant_id, sha256(decode(replace(identities->'google'->>'userId', '\', '\\'), 'escape')))
   where identities->'google'->>'userId' is not null;

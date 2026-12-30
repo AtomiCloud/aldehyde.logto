@@ -94,7 +94,7 @@ export default class Queries {
   personalAccessTokens = new PersonalAccessTokensQueries(this.pool);
   verificationRecords = new VerificationRecordQueries(this.pool);
   accountCenters = new AccountCenterQueries(this.pool, this.wellKnownCache);
-  accountLinkAttempts = new AccountLinkAttemptQueries(this.pool);
+  accountLinkAttempts = new AccountLinkAttemptQueries(this.pool, this.wellKnownCache.tenantId);
   tenants = createTenantQueries(this.pool);
   trustedDevices = new TrustedDeviceQueries(this.pool);
   tenantUsage = new TenantUsageQuery(this.pool);

@@ -6,10 +6,10 @@
         "description": "Get what became of an attempt of the user to connect a social account in the account center. Waits up to 2 seconds for a link that is being written at this moment.",
         "responses": {
           "200": {
-            "description": "The state of the attempt: `committed` (the link was written), `open` (it can still be written), `over` (it was not written and never will be) or `unknown` (this user has no such attempt)."
+            "description": "The state of the attempt: `committed` (the link was written), `open` (it can still be written), `over` (it was not written and never will be) or `unknown` (this user has no such attempt, or this is not the tenant `default`)."
           },
           "404": {
-            "description": "The user was not found."
+            "description": "The user was not found. Only the tenant `default` says so."
           },
           "503": {
             "description": "A link of the user is being written. Ask again."
