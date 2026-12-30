@@ -31,6 +31,58 @@ plant "one answer of the provider per start" "${queries}" \
 plant "cleaning up waits for nobody" "${queries}" 's/for update skip locked/for update/' "${database_test}"
 plant "a sign-in links only the email of the user" "build/queries/user.js" 's/target === accountLinkTarget/false/' "${database_test}"
 
+routes="build/routes/account-link/index.js"
+routes_test="build/routes/account-link/index.test.js"
+send_code='/\/verification-code`/,/^    \}\);/'
+verify_code='/\/verification-code\/verify`/,/^    \}\);/'
+start_social='/\/social`/,/^    \}\);/'
+verify_social='/\/social\/verify`/,/^    \}\);/'
+link='/\/identities`/,/^    \}\);/'
+allowed="build/middleware/koa-account-link-only.js"
+notice="build/libraries/account-link-notice.js"
+notice_test="build/libraries/account-link-notice.test.js"
+
+plant "the allow-list" "${allowed}" 's/assertThat\(allowedRequests/void (allowedRequests/' "${routes_test}"
+plant "only the method in the list" "${allowed}" "s/'POST \/my-account\/identities',/'POST \/my-account\/identities', 'PUT \/my-account\/identities',/" "${routes_test}"
+plant "no test account in the APIs" "${allowed}" 's/customData\.testAccount !== true/true/' "${routes_test}"
+plant "a session" "${routes}" 's/assertThat\(sessionUid, /void (sessionUid, /' "${routes_test}"
+plant "an application of the tenant" "${routes}" 's/await assertFirstPartyClient/void [assertFirstPartyClient] \&\& (() => 0)/' "${routes_test}"
+plant "the scope of social accounts" "${routes}" 's/scopes\.has\(UserScope\.Identities\)/true/' "${routes_test}"
+plant "a code only to the present email" "${routes}" "${send_code} s/email === user\.primaryEmail/true/" "${routes_test}"
+plant "no code to a phone" "${routes}" 's/z\.literal\(SignInIdentifier\.Email\)/z.nativeEnum(SignInIdentifier)/' "${routes_test}"
+plant "one template" "${routes}" 's/z\.literal\(TemplateType\.UserPermissionValidation\)/z.nativeEnum(TemplateType)/' "${routes_test}"
+plant "no code when it is connected" "${routes}" "${send_code} s/!user\.identities\[target\]/true/" "${routes_test}"
+plant "the code record of this attempt" "${routes}" "${verify_code} s/attempt\?\.codeVerificationId === verificationId/attempt/" "${routes_test}"
+plant "a code once" "${routes}" "${verify_code} s/!attempt\.codeVerifiedAt/true/" "${routes_test}"
+plant "one provider" "${routes}" 's/connector\.metadata\.target === target/true/' "${routes_test}"
+plant "a social connector" "${routes}" 's/connector\.type === ConnectorType\.Social/true/' "${routes_test}"
+plant "our own callback" "${routes}" 's/assertThat\(redirectUri === /void (redirectUri === /' "${routes_test}"
+plant "the provider after the code" "${routes}" 's/assertThat\(attempt\?\.codeVerifiedAt, /void (attempt?.codeVerifiedAt, /' "${routes_test}"
+plant "the social record of this attempt" "${routes}" "${verify_social} s/attempt\.socialVerificationId === verificationRecordId/true/" "${routes_test}"
+plant "one answer per redirect" "${routes}" "${verify_social} s/!attempt\.socialVerifiedAt/true/" "${routes_test}"
+plant "the state of this redirect" "${routes}" 's/connectorData\.state === state/true/' "${routes_test}"
+plant "the callback of this redirect" "${routes}" 's/connectorData\.redirectUri === redirectUri/true/' "${routes_test}"
+plant "no ID token" "${routes}" 's/redirectUri: z\.string\(\) \}\),/redirectUri: z.string() }).passthrough(),/' "${routes_test}"
+plant "a link needs the checked code" "${routes}" "${link} s/attempt\.codeVerifiedAt \&\&/true \&\&/" "${routes_test}"
+plant "a link needs the checked provider" "${routes}" "${link} s/attempt\.socialVerifiedAt \&\&/true \&\&/" "${routes_test}"
+plant "a link needs the proof of this attempt" "${routes}" "${link} s/attempt\.socialVerificationId === socialVerificationId/true/" "${routes_test}"
+plant "no notice after a change of the email" "${routes}" "${link} s/user\.primaryEmail === attempt\.email/true/" "${routes_test}"
+plant "no notice when it is connected" "${routes}" "${link} s/!user\.identities\[target\]/true/" "${routes_test}"
+plant "no notice for the account of another user" "${routes}" 's/!\(await users\.hasUserWithIdentity/((x) => true)(await users.hasUserWithIdentity/' "${routes_test}"
+plant "the time of the notice is written first" "${routes}" '/accountLinkAttempts\.setNoticed/d' "${routes_test}"
+plant "the notice" "${routes}" 's/await sendAccountLinkNotice\(/await (async () => 0)(/' "${routes_test}"
+plant "the write waits for the yes" "${routes}" 's/await sendAccountLinkNotice\((.*)\);$/await sendAccountLinkNotice(\1).catch(() => 0);/' "${routes_test}"
+plant "the used-up code is the one of the email" "${routes}" 's/codeProof\.data\.identifier\.value === email/true/' "${routes_test}"
+plant "the APIs of upstream do not run too" "${routes}" 's/async \(ctx\) => \{$/async (ctx, next) => { queueMicrotask(() => 0); await next();/' "${routes_test}"
+plant "a signature" "${notice}" "s/createHmac\('sha256', key\)/createHmac('sha256', 'x')/" "${notice_test}"
+plant "only a real yes" "${notice}" 's/accepted: z\.literal\(true\)/accepted: z.any()/' "${notice_test}"
+plant "nothing but the yes" "${notice}" 's/\)\.strict\(\)/)/' "${notice_test}"
+plant "only status 200" "${notice}" 's/response\.status !== 200/!response.ok/' "${notice_test}"
+plant "no redirect" "${notice}" "s/redirect: 'manual'/redirect: 'follow'/" "${notice_test}"
+plant "3 seconds" "${notice}" 's/timeoutMs = 3000/timeoutMs = 4700/' "${notice_test}"
+plant "no address in the log" "${notice}" 's/not accepted \(/not accepted for ${notice.email} (/' "${notice_test}"
+plant "the page knows the switch" "build/middleware/koa-account-center-ssr.js" 's/!signInExperience \&\& !accountLink/!signInExperience/' build/middleware/koa-account-center-ssr.account-link.test.js
+
 # The unique index is in the database, not in the code
 psql_q() { docker exec "${container}" psql -qAtU postgres logto -c "$1"; }
 index="$(psql_q "select indexdef from pg_indexes where indexname = 'users__identities_google_user_id'")"

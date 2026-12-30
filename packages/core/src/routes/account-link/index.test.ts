@@ -252,6 +252,12 @@ describe('the user APIs with ACCOUNT_LINK_ONLY', () => {
 
   afterEach(() => {
     jest.clearAllMocks();
+    // Also drops an answer for one call that the test did not come to
+    attempts.findOpen.mockReset().mockResolvedValue(attempt);
+    findUserById.mockReset().mockResolvedValue(user);
+    findToken.mockReset().mockResolvedValue(accessToken);
+    hasUserWithIdentity.mockReset().mockResolvedValue(false);
+    sendAccountLinkNotice.mockReset();
   });
 
   describe('the list', () => {
@@ -311,7 +317,6 @@ describe('the user APIs with ACCOUNT_LINK_ONLY', () => {
       await expect(send(method === 'GET' ? 'get' : 'post', path, {})).resolves.toMatchObject(
         forbidden
       );
-      findUserById.mockResolvedValue(user);
     });
 
     it('is not there without the switch, and the APIs are those of upstream', async () => {
