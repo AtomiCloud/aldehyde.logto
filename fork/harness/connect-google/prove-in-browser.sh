@@ -34,7 +34,9 @@ OUT="${out}/pictures" "${here}/../account-linking.sh" "${image}"; real=$?
 PLANT=switch-off timeout 600 "${here}/../account-linking.sh" "${image}" >"${out}/planted" 2>&1; planted=$?
 grep -E 'FAIL|WRONG|Error' "${out}/planted" | head -5
 if [[ "${1:-}" == --pictures ]]; then
-  for file in "${out}"/pictures/*.png; do echo "PICTURE $(basename "${file}") $(base64 -w0 "${file}")"; done
+  for file in "${out}"/pictures/*.png; do [[ -e "${file}" ]] || continue; echo "PICTURE $(basename "${file}") $(base64 -w0 "${file}")"; done
 fi
 echo "this tree: exit ${real} (must be 0); switch off: exit ${planted} (must not be 0); started with a wrong value: ${starts} (must be 0)"
+# Red for the right reason: signed in, and there is the account center of upstream
+grep -q 'FAIL the page to connect Google is there' "${out}/planted" || { tail -30 "${out}/planted"; echo "switch off: red for another reason"; exit 1; }
 [[ "${real}" == 0 && "${planted}" != 0 && "${starts}" == 0 ]]

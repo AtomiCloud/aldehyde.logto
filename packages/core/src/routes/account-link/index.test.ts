@@ -349,7 +349,10 @@ describe('the user APIs with ACCOUNT_LINK_ONLY', () => {
       assertFirstPartyClient.mockRejectedValueOnce(
         new RequestError({ code: 'auth.third_party_application_forbidden', status: 403 })
       );
-      await expect(step()).resolves.toMatchObject({ status: 403 });
+      await expect(step()).resolves.toMatchObject({
+        status: 403,
+        body: { code: 'auth.third_party_application_forbidden' },
+      });
     });
 
     it.each(everyStep)('%s needs the scope of social accounts', async (_, step) => {

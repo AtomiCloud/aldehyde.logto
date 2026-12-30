@@ -64,6 +64,16 @@ const browser = await chromium.launch({
   args: ['--no-sandbox', `--unsafely-treat-insecure-origin-as-secure=${auth}`],
 });
 let step = 0;
+/** What the last page showed and said, for a step that could not be done. */
+const last = { page: undefined, said: [] };
+process.on('uncaughtException', async (error) => {
+  console.log(`  FAIL stopped: ${error.message.split('\n')[0]}`);
+  if (last.page) {
+    console.log(`  at ${last.page.url()}\n  ${await last.page.locator('body').innerText().catch(() => '')}\n  ${last.said.slice(-12).join('\n  ')}`);
+    await last.page.screenshot({ path: '/out/99-stopped.png' }).catch(() => {});
+  }
+  process.exit(1);
+});
 const shot = async (page, name) => {
   step += 1;
   await page.screenshot({ path: `/out/${String(step).padStart(2, '0')}-${name}.png` });
@@ -72,6 +82,11 @@ const open = async (url, locale = 'en-US') => {
   const context = await browser.newContext({ ignoreHTTPSErrors: true, locale, viewport: { width: 390, height: 844 } });
   const page = await context.newPage();
   page.setDefaultTimeout(20_000);
+  last.page = page;
+  last.said = [];
+  page.on('console', (message) => last.said.push(message.text()));
+  page.on('pageerror', (error) => last.said.push(error.message));
+  page.on('response', (r) => { if (r.status() >= 400) last.said.push(`${r.status()} ${r.request().method()} ${r.url()}`); });
   const seen = { bearer: '' };
   page.on('request', (r) => {
     if (r.url().endsWith('/api/my-account')) seen.bearer = r.headers().authorization?.replace('Bearer ', '') ?? seen.bearer;
@@ -112,7 +127,11 @@ const sendButton = (page) => page.getByRole('button', { name: /Send verification
 const signInToPage = async (email, url = start, locale = undefined) => {
   const opened = await open(url, locale);
   await signIn(opened.page, email, async () => sendButton(opened.page).isVisible().catch(() => false));
-  await sendButton(opened.page).waitFor();
+  const there = await sendButton(opened.page).waitFor().then(() => true, () => false);
+  if (!there) {
+    check('the page to connect Google is there', false, await words(opened.page));
+    process.exit(1);
+  }
   return opened;
 };
 /** The one act: code, then Google (which answers at once). */
