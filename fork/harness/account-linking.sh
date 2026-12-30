@@ -21,6 +21,14 @@ readonly m2m_secret="aldehyde-linking-probe-only"
 readonly scenario="${SCENARIO:-drive.mjs}"
 readonly notice_key="made-up-key-for-the-stand-in-of-this-harness"
 switch=()
+endpoint=http://auth.example.test:3001
+browser_network="${name}"
+if [[ "${scenario}" == connect-google.mjs ]]; then
+  # The account page signs in with crypto.subtle, which a browser gives to https and to localhost only. So the browser
+  # stands in the network of the service itself, where it is localhost.
+  endpoint=http://localhost:3001
+  browser_network="container:${name}-core"
+fi
 if [[ "${scenario}" == connect-google.mjs && "${PLANT:-}" != switch-off ]]; then
   switch=(-e ACCOUNT_LINK_ONLY=google -e ACCOUNT_LINK_NOTICE_URL=http://notice.example.test/account-link
     -e "ACCOUNT_LINK_NOTICE_KEY=${notice_key}" -e ACCOUNT_LINK_RETURN_URL=https://site.example.test/profile)
@@ -65,7 +73,7 @@ docker run --rm --network "${name}" --user 10001:10001 "${scripts[@]}" -e "DB_UR
 docker run -d --name "${name}-core" --network "${name}" --network-alias auth.example.test \
   --user 10001:10001 "${scripts[@]}" -v "${work}/tls:/tls:ro" \
   -e NODE_ENV=production -e NODE_EXTRA_CA_CERTS=/tls/cert.pem -e "DB_URL=${database_url}" \
-  -e ENDPOINT=http://auth.example.test:3001 \
+  -e "ENDPOINT=${endpoint}" \
   -e "SEED_M2M_CLIENT_ID=${m2m_id}" -e "SEED_M2M_CLIENT_SECRET=${m2m_secret}" ${switch[@]+"${switch[@]}"} "${image}" >/dev/null
 ready=
 for _ in $(seq 1 120); do
@@ -81,7 +89,7 @@ docker exec "${name}-google" node -e \
   || fail 'this network has a way out'
 
 result=0
-docker run --rm --network "${name}" --ipc=host -v "${out}:/out" -e "PLANT=${PLANT:-}" \
+docker run --rm --network "${browser_network}" --ipc=host -v "${out}:/out" -e "PLANT=${PLANT:-}" \
   -e "M2M_ID=${m2m_id}" -e "M2M_SECRET=${m2m_secret}" -e "NOTICE_KEY=${notice_key}" "${name}" node "${scenario}" || result=$?
 # no address, no ID of an attempt and no key may be in the log of the service
 if [[ "${scenario}" == connect-google.mjs ]] && docker logs "${name}-core" 2>&1 | grep -F '[account-link]' | grep -qE '@|example|made-up'; then

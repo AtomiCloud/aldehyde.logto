@@ -4,7 +4,7 @@ import { createHmac } from 'node:crypto';
 import { chromium } from 'playwright';
 
 /* eslint-disable @silverhand/fp/no-let, @silverhand/fp/no-mutation, @silverhand/fp/no-mutating-methods, no-await-in-loop */
-const auth = 'http://auth.example.test:3001';
+const auth = 'http://localhost:3001';
 const control = 'http://control.example.test';
 const site = 'https://site.example.test/profile';
 const start = `${auth}/account/social/google`;
@@ -59,10 +59,7 @@ await api('PATCH', '/sign-in-exp', {
 });
 await api('PATCH', '/account-center', { enabled: true, fields: { email: 'ReadOnly', social: 'Edit', profile: 'Edit', password: 'Edit', mfa: 'Edit', session: 'Edit' } });
 
-const browser = await chromium.launch({
-  // The page needs crypto.subtle, which a browser gives to https and to localhost only
-  args: ['--no-sandbox', `--unsafely-treat-insecure-origin-as-secure=${auth}`],
-});
+const browser = await chromium.launch({ args: ['--no-sandbox'] });
 let step = 0;
 /** What the last page showed and said, for a step that could not be done. */
 const last = { page: undefined, said: [] };
