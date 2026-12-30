@@ -3,6 +3,7 @@ import Koa from 'koa';
 import Router from 'koa-router';
 
 import { EnvSet } from '#src/env-set/index.js';
+import koaAccountLinkOnly from '#src/middleware/koa-account-link-only.js';
 import koaAuditLog from '#src/middleware/koa-audit-log.js';
 import koaBodyEtag from '#src/middleware/koa-body-etag.js';
 import { koaManagementApiHooks } from '#src/middleware/koa-management-api-hooks.js';
@@ -10,6 +11,7 @@ import { registerManagementApiPolicyEnforcer } from '#src/middleware/koa-managem
 import koaReadOnlyAccess from '#src/middleware/koa-read-only-access.js';
 import koaTenantGuard from '#src/middleware/koa-tenant-guard.js';
 import type TenantContext from '#src/tenants/TenantContext.js';
+import { readAccountLinkConfig } from '#src/utils/account-link-config.js';
 
 import koaAuth from '../middleware/koa-auth/index.js';
 import koaOidcAuth from '../middleware/koa-auth/koa-oidc-auth.js';
@@ -19,6 +21,7 @@ import koaEmailI18n from '../middleware/koa-email-i18n.js';
 import { accountApiPrefix } from './account/constants.js';
 import accountRoutes from './account/index.js';
 import accountCentersRoutes from './account-center/index.js';
+import accountLinkRoutes from './account-link/index.js';
 import adminUserRoutes from './admin-user/index.js';
 import applicationRoutes from './applications/application.js';
 import authnRoutes from './authn.js';
@@ -59,7 +62,10 @@ import verificationCodeRoutes from './verification-code.js';
 import wellKnownRoutes from './well-known/index.js';
 import wellKnownOpenApiRoutes from './well-known/well-known.openapi.js';
 
-export const createRouters = (tenant: TenantContext) => {
+export const createRouters = (
+  tenant: TenantContext,
+  accountLink = readAccountLinkConfig(process.env)
+) => {
   const interactionRouter: AnonymousRouter = new Router();
   /**
    * @deprecated Legacy `/api/interaction` endpoints are frozen and replaced by `/api/experience`.
@@ -120,9 +126,16 @@ export const createRouters = (tenant: TenantContext) => {
 
   const userRouter: UserRouter = new Router();
   userRouter.use(koaOidcAuth(tenant));
+  if (accountLink) {
+    // AtomiCloud fork: first of all, so that no route is reachable that is not in its list
+    userRouter.use(koaAccountLinkOnly(tenant.queries));
+  }
   userRouter.use(koaEmailI18n(tenant.queries));
   // TODO(LOG-10147): Rename to koaApiHooks, this middleware is used for both management API and user API
   userRouter.use(koaManagementApiHooks(tenant.libraries.hooks));
+  if (accountLink) {
+    accountLinkRoutes(userRouter, tenant, accountLink);
+  }
   accountRoutes(userRouter, tenant);
   verificationRoutes(userRouter, tenant);
 
