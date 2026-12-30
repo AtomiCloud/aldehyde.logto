@@ -69,6 +69,13 @@ const user = {
   identity_not_exists_in_current_user:
     'هویت مشخص‌شده در حساب کاربر فعلی وجود ندارد. لطفاً قبل از ادامه هویت را متصل کنید.',
   passkey_preferred: 'برای ساده‌تر کردن فرایند ورود، passkey ایجاد کنید.',
+  account_link_refused:
+    'این حساب {{provider}} قابل اتصال نیست. چیزی تغییر نکرد. به پشتیبانی پیام دهید.',
+  account_link_expired:
+    'این کار بیش از حد طول کشید یا دوباره شروع شد. چیزی تغییر نکرد. لطفاً دوباره شروع کنید.',
+  account_link_try_again: 'اکنون نتوانستیم آن را متصل کنیم. چیزی تغییر نکرد. دوباره تلاش کنید.',
+  account_link_event_unknown: 'چنین رویداد اتصال حسابی برای این کاربر وجود ندارد.',
+  account_link_event_state_mismatch: 'رویداد اتصال حساب در این وضعیت نیست.',
 };
 
 export default Object.freeze(user);

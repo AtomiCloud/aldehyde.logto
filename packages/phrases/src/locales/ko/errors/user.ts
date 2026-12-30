@@ -72,6 +72,13 @@ const user = {
   identity_not_exists_in_current_user:
     '지정된 아이덴티티는 현재 사용자 계정에 존재하지 않습니다. 진행하기 전에 아이덴티티를 연동해주세요.',
   passkey_preferred: '패스키를 만들어 로그인 과정을 더 간단하게 하세요.',
+  account_link_refused:
+    '이 {{provider}} 계정은 연결할 수 없습니다. 변경된 내용은 없습니다. 고객 지원에 문의하세요.',
+  account_link_expired:
+    '시간이 너무 오래 걸렸거나 다시 시작되었습니다. 변경된 내용은 없습니다. 처음부터 다시 시작하세요.',
+  account_link_try_again: '지금은 연결할 수 없습니다. 변경된 내용은 없습니다. 다시 시도하세요.',
+  account_link_event_unknown: '이 사용자에게 해당 계정 연결 이벤트가 없습니다.',
+  account_link_event_state_mismatch: '계정 연결 이벤트가 이 상태가 아닙니다.',
 };
 
 export default Object.freeze(user);

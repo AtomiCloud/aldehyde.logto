@@ -44,6 +44,7 @@ import { createUsersRolesQueries } from '#src/queries/users-roles.js';
 import { createVerificationStatusQueries } from '#src/queries/verification-status.js';
 
 import { AccountCenterQueries } from '../queries/account-center.js';
+import { AccountLinkAttemptQueries } from '../queries/account-link-attempts.js';
 import { CaptchaProviderQueries } from '../queries/captcha-providers.js';
 import EmailTemplatesQueries from '../queries/email-templates.js';
 import { OidcSessionExtensionsQueries } from '../queries/oidc-session-extensions.js';
@@ -93,6 +94,7 @@ export default class Queries {
   personalAccessTokens = new PersonalAccessTokensQueries(this.pool);
   verificationRecords = new VerificationRecordQueries(this.pool);
   accountCenters = new AccountCenterQueries(this.pool, this.wellKnownCache);
+  accountLinkAttempts = new AccountLinkAttemptQueries(this.pool);
   tenants = createTenantQueries(this.pool);
   trustedDevices = new TrustedDeviceQueries(this.pool);
   tenantUsage = new TenantUsageQuery(this.pool);

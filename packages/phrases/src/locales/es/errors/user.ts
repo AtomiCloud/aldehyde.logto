@@ -79,6 +79,14 @@ const user = {
   identity_not_exists_in_current_user:
     'La identidad especificada no existe en la cuenta de usuario actual. Por favor, vincula la identidad antes de continuar.',
   passkey_preferred: 'Crea una passkey para simplificar tu inicio de sesión.',
+  account_link_refused:
+    'No se puede conectar esta cuenta de {{provider}}. No se ha cambiado nada. Escribe a soporte.',
+  account_link_expired:
+    'Ha tardado demasiado o se ha iniciado de nuevo. No se ha cambiado nada. Empieza de nuevo.',
+  account_link_try_again:
+    'No hemos podido conectarla ahora. No se ha cambiado nada. Inténtalo de nuevo.',
+  account_link_event_unknown: 'No existe ese evento de vinculación de cuenta para este usuario.',
+  account_link_event_state_mismatch: 'El evento de vinculación de cuenta no está en este estado.',
 };
 
 export default Object.freeze(user);

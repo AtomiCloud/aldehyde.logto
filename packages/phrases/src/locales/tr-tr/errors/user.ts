@@ -72,6 +72,12 @@ const user = {
   identity_not_exists_in_current_user:
     'Belirtilen kimlik mevcut kullanıcı hesabında mevcut değil. Lütfen devam etmeden önce kimliği ekleyin.',
   passkey_preferred: 'Oturum açma sürecini basitleştirmek için bir passkey oluşturun.',
+  account_link_refused: 'Bu {{provider}} hesabı bağlanamıyor. Hiçbir şey değişmedi. Desteğe yazın.',
+  account_link_expired:
+    'Bu işlem çok uzun sürdü veya yeniden başlatıldı. Hiçbir şey değişmedi. Lütfen baştan başlayın.',
+  account_link_try_again: 'Şu anda bağlayamadık. Hiçbir şey değişmedi. Tekrar deneyin.',
+  account_link_event_unknown: 'Bu kullanıcı için böyle bir hesap bağlama olayı yok.',
+  account_link_event_state_mismatch: 'Hesap bağlama olayı bu durumda değil.',
 };
 
 export default Object.freeze(user);

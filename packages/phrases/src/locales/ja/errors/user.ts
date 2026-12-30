@@ -74,6 +74,14 @@ const user = {
   identity_not_exists_in_current_user:
     '指定されたアイデンティティは現在のユーザーアカウントに存在しません。続行する前にアイデンティティをリンクしてください。',
   passkey_preferred: 'パスキーを作成してサインインを簡単にしましょう。',
+  account_link_refused:
+    'この {{provider}} アカウントは連携できません。何も変更されていません。サポートにお問い合わせください。',
+  account_link_expired:
+    '時間がかかりすぎたか、やり直されました。何も変更されていません。最初からやり直してください。',
+  account_link_try_again:
+    '現在連携できませんでした。何も変更されていません。もう一度お試しください。',
+  account_link_event_unknown: 'このユーザーにそのアカウント連携イベントはありません。',
+  account_link_event_state_mismatch: 'アカウント連携イベントはこの状態ではありません。',
 };
 
 export default Object.freeze(user);
