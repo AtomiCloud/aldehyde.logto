@@ -57,7 +57,9 @@ const managementApiIdentifiableEntityNames = Object.freeze(
     'one-time-token',
     'session',
     'trusted-device',
-    'grant'
+    'grant',
+    // AtomiCloud fork: the attempts of `ACCOUNT_LINK_ONLY`
+    'event'
   )
 );
 
