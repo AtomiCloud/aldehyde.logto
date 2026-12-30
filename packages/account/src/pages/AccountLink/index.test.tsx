@@ -98,6 +98,19 @@ const open = (path: string, pageContext: Partial<PageContextType> = {}, isAuthen
   );
 };
 
+/** Asks for a code and types it. */
+const typeCode = async () => {
+  jest
+    .mocked(sendEmailVerificationCode)
+    .mockResolvedValue({ verificationRecordId: 'code-record', expiresAt });
+  const setToast = jest.fn();
+  const view = open('/social/google-id', { setToast });
+  fireEvent.click(view.getByRole('button', { name: 'account_center.code_verification.send' }));
+  const [first] = await view.findAllByRole('spinbutton');
+  fireEvent.paste(first!, { clipboardData: { getData: () => '123123' } });
+  return { ...view, setToast };
+};
+
 describe('the account center with ACCOUNT_LINK_ONLY', () => {
   const placeholder: unknown = Reflect.get(window, 'logtoSsr');
 
@@ -249,6 +262,84 @@ describe('the account center with ACCOUNT_LINK_ONLY', () => {
     });
   });
 
+  describe('an error before the provider, in the language of the page', () => {
+    it.each(['not_found', 'code_mismatch', 'expired', 'exceed_max_try'])(
+      'a code that is not right: %s',
+      async (code) => {
+        jest
+          .mocked(verifyEmailVerificationCode)
+          .mockRejectedValueOnce(
+            buildError(400, `verification_code.${code}`, 'Words of the server.')
+          );
+        const { findByText } = await typeCode();
+
+        await findByText('account_center.verification.error_invalid_code');
+      }
+    );
+
+    it('the attempt is too old: it starts again', async () => {
+      jest
+        .mocked(verifyEmailVerificationCode)
+        .mockRejectedValueOnce(
+          buildError(403, 'user.account_link_expired', 'Words of the server.')
+        );
+      const { findByRole, setToast } = await typeCode();
+
+      await findByRole('button', { name: 'account_center.code_verification.send' });
+      expect(setToast).toHaveBeenCalledWith('account_center.connect.expired');
+    });
+
+    it.each([
+      ['user.account_link_expired', 'account_center.connect.expired'],
+      ['user.account_link_try_again', 'account_center.connect.try_again'],
+    ])('the provider can not be asked: %s', async (code, words) => {
+      jest
+        .mocked(verifyEmailVerificationCode)
+        .mockResolvedValue({ verificationRecordId: 'code-record' });
+      jest
+        .mocked(createSocialVerification)
+        .mockRejectedValueOnce(buildError(503, code, 'Words of the server.'));
+      const { setToast } = await typeCode();
+
+      await waitFor(() => {
+        expect(setToast).toHaveBeenCalledWith(words);
+      });
+      expect(assign).not.toHaveBeenCalled();
+    });
+
+    it('no code can be sent', async () => {
+      jest
+        .mocked(sendEmailVerificationCode)
+        .mockRejectedValueOnce(
+          buildError(503, 'user.account_link_try_again', 'Words of the server.')
+        );
+      const setToast = jest.fn();
+      const { getByRole } = open('/social/google-id', { setToast });
+      fireEvent.click(getByRole('button', { name: 'account_center.code_verification.send' }));
+
+      await waitFor(() => {
+        expect(setToast).toHaveBeenCalledWith('account_center.connect.try_again');
+      });
+    });
+  });
+
+  it('keeps the language of the address through its own sign-in, and only through that', () => {
+    open('/social/google-id?ui_locales=zh-CN', { userInfo: undefined }, false);
+    handleAccountCenterRoute();
+    expect(accountSession.getUiLocales()).toBe('zh-CN');
+
+    // Back from the sign-in: the page loads anew, with the route to restore
+    accountSession.setRouteRestore('/account/social/google-id');
+    open('');
+    handleAccountCenterRoute();
+    expect(accountSession.getUiLocales()).toBe('zh-CN');
+
+    // Opened again without a language
+    open('/social/google-id');
+    handleAccountCenterRoute();
+    expect(accountSession.getUiLocales()).toBeUndefined();
+  });
+
   describe('the way back', () => {
     const path = '/callback/social/google-id';
 
@@ -284,6 +375,18 @@ describe('the account center with ACCOUNT_LINK_ONLY', () => {
       expect(verifySocialVerification).not.toHaveBeenCalled();
     });
 
+    it('has its own words for a proof of the provider that comes too late', async () => {
+      jest
+        .mocked(verifySocialVerification)
+        .mockRejectedValueOnce(
+          buildError(403, 'user.account_link_expired', 'Words of the server.')
+        );
+      const { findByText } = open(`${path}?state=state-1&code=code-1`);
+
+      await findByText('account_center.connect.expired');
+      expect(linkSocialIdentity).not.toHaveBeenCalled();
+    });
+
     it('stops at another state', () => {
       const { queryByText } = open(`${path}?state=state-2&code=code-1`);
       expect(queryByText('error.invalid_connector_auth')).not.toBeNull();
@@ -308,29 +411,25 @@ describe('the account center with ACCOUNT_LINK_ONLY', () => {
       expect(replace).toHaveBeenCalledWith(returnUrl);
     });
 
-    it('says that nothing was changed when the notice was not accepted', async () => {
-      jest
-        .mocked(linkSocialIdentity)
-        .mockRejectedValueOnce(
-          buildError(503, 'user.account_link_try_again', 'Nothing was changed.')
-        );
-      const { findByText } = open(`${path}?state=state-1&code=code-1`);
+    it.each([
+      [503, 'user.account_link_try_again', 'account_center.connect.try_again'],
+      [403, 'user.account_link_expired', 'account_center.connect.expired'],
+      [422, 'user.account_link_refused', 'account_center.connect.refused'],
+      // No words of the page for it
+      [422, 'user.identity_already_in_use', 'Words of the server.'],
+    ])(
+      'says it in the language of the page, with a way out: %s %s',
+      async (status, code, words) => {
+        jest
+          .mocked(linkSocialIdentity)
+          .mockRejectedValueOnce(buildError(status, code, 'Words of the server.'));
+        const { findByText, getByRole } = open(`${path}?state=state-1&code=code-1`);
 
-      await findByText('Nothing was changed.');
-    });
-
-    it('shows the words of the server and a way out when the link was refused', async () => {
-      jest
-        .mocked(linkSocialIdentity)
-        .mockRejectedValueOnce(
-          buildError(422, 'user.account_link_refused', 'Nothing was changed.')
-        );
-      const { findByText, getByRole } = open(`${path}?state=state-1&code=code-1`);
-
-      await findByText('Nothing was changed.');
-      expect(replace).not.toHaveBeenCalled();
-      fireEvent.click(getByRole('button'));
-      expect(replace).toHaveBeenCalledWith(returnUrl);
-    });
+        await findByText(words);
+        expect(replace).not.toHaveBeenCalled();
+        fireEvent.click(getByRole('button'));
+        expect(replace).toHaveBeenCalledWith(returnUrl);
+      }
+    );
   });
 });

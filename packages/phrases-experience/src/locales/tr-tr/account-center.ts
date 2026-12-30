@@ -176,6 +176,10 @@ const account_center = {
     description:
       'Önce {{email}} adresine bir kod göndeririz. Sonra {{connector}} hesabınızı seçersiniz.',
     no_email: 'Hesabınızda kod gönderebileceğimiz bir e-posta adresi yok. Desteğe yazın.',
+    refused: 'Bu {{connector}} hesabı bağlanamıyor. Hiçbir şey değişmedi. Desteğe yazın.',
+    expired:
+      'Bu işlem çok uzun sürdü veya yeniden başlatıldı. Hiçbir şey değişmedi. Lütfen baştan başlayın.',
+    try_again: 'Şu anda bağlayamadık. Hiçbir şey değişmedi. Tekrar deneyin.',
   },
   password: {
     title: 'Şifreyi ayarla',

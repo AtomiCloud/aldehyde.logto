@@ -181,6 +181,16 @@ const handleUiLocalesParameter = () => {
     return;
   }
 
+  // AtomiCloud fork: with `ACCOUNT_LINK_ONLY` the language stays when the page comes back from its own
+  // sign-in, which has the route to restore and no parameter. Without it the browser would decide.
+  if (
+    getAccountLink() &&
+    window.location.pathname === accountCenterBasePath &&
+    sessionStorage.getRouteRestore()
+  ) {
+    return;
+  }
+
   clearUiLocales();
 };
 

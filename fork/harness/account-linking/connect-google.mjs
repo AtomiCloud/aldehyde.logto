@@ -292,6 +292,41 @@ console.log('7. In Chinese');
   check('the words', /连接其他登录方式.*fourth@example\.test.*Google 账号/.test(text), text);
   await shot(page, 'start-zh');
   await context.close();
+
+  // The browser is English: only the address says Chinese, and the page signs in on its way
+  await person(google('g-first', 'other@example.test'));
+  const reader = await signInToPage('fourth@example.test', `${start}?ui_locales=zh-CN`);
+  const stays = await words(reader.page);
+  check('the language of the address stays after the sign-in', /连接其他登录方式.*fourth@example\.test/.test(stays), stays);
+  await connect(reader.page);
+  const refused = await waitForWords(reader.page, /Nothing was changed|未作任何更改/);
+  check('a refusal in the language of the page', /无法连接此 Google 账号。未作任何更改。请联系客服。/.test(refused), refused);
+  await shot(reader.page, 'refused-zh');
+  await reader.context.close();
+}
+
+console.log('7b. In a language that only has custom phrases');
+{
+  await api('PUT', '/custom-phrases/ms-MY', { account_center: { connect: {
+    title: 'Sambungkan log masuk lain',
+    refused: 'Akaun {{connector}} ini tidak dapat disambungkan. Tiada apa-apa diubah. Tulis kepada sokongan.',
+    try_again: 'Kami tidak dapat menyambungkannya buat masa ini. Tiada apa-apa diubah. Cuba lagi.',
+  } } });
+  const { context, page } = await signInToPage('fourth@example.test', `${start}?ui_locales=ms-MY%20ms`);
+  const text = await words(page);
+  check('the words of the page', /Sambungkan log masuk lain/.test(text), text);
+  await connect(page);
+  const refused = await waitForWords(page, /Nothing was changed|Tiada apa-apa diubah/);
+  check('the refusal', /Akaun Google ini tidak dapat disambungkan\. Tiada apa-apa diubah\./.test(refused), refused);
+  await shot(page, 'refused-ms');
+  await noticeMode('refused');
+  await person(google('g-malay', 'malay.g@example.test'));
+  await page.goto(`${start}?ui_locales=ms-MY%20ms`);
+  await connect(page);
+  const again = await waitForWords(page, /Nothing was changed|Tiada apa-apa diubah/);
+  check('try again', /Kami tidak dapat menyambungkannya buat masa ini\./.test(again), again);
+  await noticeMode('accepted');
+  await context.close();
 }
 
 console.log('8. The API of the sign-in page: Google only with the address of the account');

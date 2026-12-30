@@ -4,7 +4,11 @@
  * in the URL is never used. The server holds every rule of this again.
  */
 import Button from '@experience/shared/components/Button';
-import { accountCenterSocialStatePrefix, type ExperienceSocialConnector } from '@logto/schemas';
+import {
+  accountCenterSocialStatePrefix,
+  type ExperienceSocialConnector,
+  type RequestErrorBody,
+} from '@logto/schemas';
 import { useCallback, useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
@@ -16,12 +20,14 @@ import { sendEmailVerificationCode, verifyEmailVerificationCode } from '@ac/apis
 import ErrorPage from '@ac/components/ErrorPage';
 import GlobalLoading from '@ac/components/GlobalLoading';
 import useApi from '@ac/hooks/use-api';
-import useErrorHandler from '@ac/hooks/use-error-handler';
+import useErrorHandler, { type ErrorHandlers } from '@ac/hooks/use-error-handler';
 import SecondaryPageLayout from '@ac/layouts/SecondaryPageLayout';
 import IdentifierVerifyStep from '@ac/pages/CodeFlow/IdentifierVerifyStep';
 import Home from '@ac/pages/Home';
 import { accountStorage } from '@ac/utils/session-storage';
 import { getLocalizedConnectorName } from '@ac/utils/social-connector';
+
+import useErrorWords from './use-error-words';
 
 type Props = {
   readonly target: string;
@@ -48,6 +54,14 @@ const Flow = ({ connector, email, returnUrl }: FlowProps) => {
   const verifyCode = useApi(verifyEmailVerificationCode);
   const createSocial = useApi(createSocialVerification);
   const handleError = useErrorHandler();
+  const getErrorWords = useErrorWords(connector);
+  const showRefusal = (refusal: RequestErrorBody) => {
+    setToast(getErrorWords(refusal));
+  };
+  const refusalHandlers: ErrorHandlers = {
+    'user.account_link_try_again': showRefusal,
+    'user.account_link_expired': showRefusal,
+  };
 
   const goToProvider = async () => {
     const state = `${accountCenterSocialStatePrefix}${crypto.randomUUID().replaceAll('-', '')}`;
@@ -60,7 +74,7 @@ const Flow = ({ connector, email, returnUrl }: FlowProps) => {
     if (!result) {
       // The code is used up, so the way starts again
       setVerificationRecordId(undefined);
-      await handleError(error);
+      await handleError(error, refusalHandlers);
       return;
     }
 
@@ -91,7 +105,7 @@ const Flow = ({ connector, email, returnUrl }: FlowProps) => {
             const [error, result] = await sendCode(email);
 
             if (!result) {
-              await handleError(error);
+              await handleError(error, refusalHandlers);
               return;
             }
 
@@ -130,13 +144,15 @@ const Flow = ({ connector, email, returnUrl }: FlowProps) => {
 
         if (error) {
           await handleError(error, {
-            'user.account_link_expired': ({ message }) => {
+            'user.account_link_expired': (refusal) => {
               setVerificationRecordId(undefined);
               setCodeError(undefined);
-              setToast(message);
+              showRefusal(refusal);
             },
-            global: ({ message }) => {
-              setCodeError(message || t('account_center.verification.error_verify_failed'));
+            global: (refusal) => {
+              setCodeError(
+                getErrorWords(refusal) || t('account_center.verification.error_verify_failed')
+              );
               setResetSignal((current) => current + 1);
             },
           });

@@ -162,6 +162,9 @@ const account_center = {
     title: '连接其他登录方式',
     description: '我们会先向 {{email}} 发送验证码，然后请选择你的 {{connector}} 账号。',
     no_email: '你的账号没有可接收验证码的邮箱地址。请联系客服。',
+    refused: '无法连接此 {{connector}} 账号。未作任何更改。请联系客服。',
+    expired: '操作超时或已重新开始。未作任何更改。请重新开始。',
+    try_again: '暂时无法连接。未作任何更改。请重试。',
   },
   password: {
     title: '设置密码',

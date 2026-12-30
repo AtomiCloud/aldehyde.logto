@@ -162,6 +162,9 @@ const account_center = {
     title: '連接其他登入方式',
     description: '我們會先向 {{email}} 發送驗證碼，然後請選擇你的 {{connector}} 帳戶。',
     no_email: '你的帳戶沒有可接收驗證碼的電郵地址。請聯絡客服。',
+    refused: '無法連接此 {{connector}} 帳戶。未作任何更改。請聯絡客服。',
+    expired: '操作逾時或已重新開始。未作任何更改。請重新開始。',
+    try_again: '暫時無法連接。未作任何更改。請重試。',
   },
   password: {
     title: '設定密碼',

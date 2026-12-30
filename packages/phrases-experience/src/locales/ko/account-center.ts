@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- Locale catalog mirrors the complete Account Center phrase schema. */
 const account_center = {
   home: {
     title: '페이지를 찾을 수 없음',
@@ -170,6 +171,11 @@ const account_center = {
     title: '다른 로그인 방법 연결',
     description: '먼저 {{email}}(으)로 코드를 보냅니다. 그다음 {{connector}} 계정을 선택합니다.',
     no_email: '계정에 코드를 받을 이메일 주소가 없습니다. 고객 지원에 문의하세요.',
+    refused:
+      '이 {{connector}} 계정은 연결할 수 없습니다. 변경된 내용은 없습니다. 고객 지원에 문의하세요.',
+    expired:
+      '시간이 너무 오래 걸렸거나 다시 시작되었습니다. 변경된 내용은 없습니다. 처음부터 다시 시작하세요.',
+    try_again: '지금은 연결할 수 없습니다. 변경된 내용은 없습니다. 다시 시도하세요.',
   },
   password: {
     title: '비밀번호 설정',
@@ -296,3 +302,4 @@ const account_center = {
 };
 
 export default Object.freeze(account_center);
+/* eslint-enable max-lines */

@@ -37,6 +37,8 @@ A wrong or missing value stops the start.
   `open`, `over` or `unknown`. 404 `user.user_not_exist` means that the user is gone; it only comes
   from the tenant `default`, every other one answers `unknown` before it looks. An event that went out in a notice stays until 30 days after its
   `POST …/acknowledgement`. Both are there without the variable too.
+- **The words** are in the language of `ui_locales`, also after the page's own sign-in, and the page
+  picks them by the code of an error: the server knows no language that only has custom phrases.
 - **A sign-in** adds Google to an existing account only when the address that Google checked is the
   email of the account.
 - **One Google account opens one user**: a unique index, which stands without the variable too. Its

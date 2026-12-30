@@ -185,6 +185,12 @@ const account_center = {
       'Zuerst senden wir einen Code an {{email}}. Dann wählen Sie Ihr {{connector}}-Konto.',
     no_email:
       'Ihr Konto hat keine E-Mail-Adresse, an die wir einen Code senden könnten. Schreiben Sie dem Support.',
+    refused:
+      'Dieses {{connector}}-Konto kann nicht verbunden werden. Es wurde nichts geändert. Schreiben Sie dem Support.',
+    expired:
+      'Es hat zu lange gedauert oder wurde neu gestartet. Es wurde nichts geändert. Bitte beginnen Sie von vorn.',
+    try_again:
+      'Die Verbindung ist gerade nicht möglich. Es wurde nichts geändert. Versuchen Sie es erneut.',
   },
   password: {
     title: 'Passwort festlegen',

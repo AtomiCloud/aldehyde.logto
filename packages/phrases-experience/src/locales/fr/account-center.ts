@@ -183,6 +183,11 @@ const account_center = {
       "Nous envoyons d'abord un code à {{email}}. Vous choisissez ensuite votre compte {{connector}}.",
     no_email:
       "Votre compte n'a pas d'adresse e-mail à laquelle envoyer un code. Écrivez au support.",
+    refused:
+      "Ce compte {{connector}} ne peut pas être associé. Rien n'a été modifié. Écrivez au support.",
+    expired:
+      "Cela a pris trop de temps ou a été recommencé. Rien n'a été modifié. Veuillez recommencer.",
+    try_again: "Impossible de l'associer pour le moment. Rien n'a été modifié. Réessayez.",
   },
   password: {
     title: 'Définir le mot de passe',

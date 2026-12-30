@@ -179,6 +179,10 @@ const account_center = {
       'Primeiro enviamos um código para {{email}}. Depois escolhe a sua conta {{connector}}.',
     no_email:
       'A sua conta não tem um endereço de e-mail para o qual enviar um código. Escreva para o suporte.',
+    refused:
+      'Esta conta {{connector}} não pode ser ligada. Nada foi alterado. Escreva para o suporte.',
+    expired: 'Demorou demasiado ou foi iniciado de novo. Nada foi alterado. Comece de novo.',
+    try_again: 'Não foi possível ligar agora. Nada foi alterado. Tente novamente.',
   },
   password: {
     title: 'Definir palavra-passe',
