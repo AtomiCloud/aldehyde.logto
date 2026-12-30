@@ -360,9 +360,12 @@ console.log('8. The API of the sign-in page: Google only with the address of the
     };
     await experience('PUT', '', { interactionEvent: 'SignIn' });
     const identifier = { type: 'email', value: email };
-    const { body: { verificationId } } = await experience('POST', '/verification/verification-code', { identifier, interactionEvent: 'SignIn' });
+    const sent = await experience('POST', '/verification/verification-code', { identifier, interactionEvent: 'SignIn' });
+    // An address gets only so many codes in a time; the one of before would be read below
+    if (sent.status !== 200) throw new Error(`no code for ${email}: ${sent.status}`);
+    const { verificationId } = sent.body;
     const { payload: { code } } = (await mails()).at(-1);
-    await experience('POST', '/verification/verification-code/verify', { identifier, verificationId, code });
+    const byCode = await experience('POST', '/verification/verification-code/verify', { identifier, verificationId, code });
     const identified = await experience('POST', '/identification', { verificationId });
     await person(who);
     const redirectUri = `${auth}/callback/google`;
@@ -376,16 +379,18 @@ console.log('8. The API of the sign-in page: Google only with the address of the
     const profile = await experience('POST', '/profile', { type: 'social', verificationId: social.body.verificationId });
     const submit = await experience('POST', '/submit');
     await context.close();
-    return { steps: [identified.status, verified.status, profile.status], submit };
+    return { steps: [byCode.status, identified.status, verified.status, profile.status], submit };
   };
-  const before = await byEmail('fourth@example.test');
-  const other = await addAtSignIn('fourth@example.test', google('g-other', 'elsewhere@example.test'));
+  // A person of its own: an address gets only so many codes in ten minutes
+  await api('POST', '/users', { primaryEmail: 'eighth@example.test' });
+  const before = await byEmail('eighth@example.test');
+  const other = await addAtSignIn('eighth@example.test', google('g-other', 'elsewhere@example.test'));
   check('another address: 403 at the end', other.submit.status === 403 && other.steps.every((status) => status < 300), other);
-  const unchecked = await addAtSignIn('fourth@example.test', google('g-other', 'fourth@example.test', false));
+  const unchecked = await addAtSignIn('eighth@example.test', google('g-other', 'eighth@example.test', false));
   check('an address that Google did not check: 403', unchecked.submit.status === 403, unchecked);
   check('nothing changed', kept(await user(before.id)) === kept(before));
-  const same = await addAtSignIn('fourth@example.test', google('g-fourth', 'Fourth@example.test'));
-  check('the address of the account: linked, as before', same.submit.status === 200 && (await user(before.id)).identities.google?.userId === 'g-fourth', same);
+  const same = await addAtSignIn('eighth@example.test', google('g-eighth', 'Eighth@example.test'));
+  check('the address of the account: linked, as before', same.submit.status === 200 && (await user(before.id)).identities.google?.userId === 'g-eighth', same);
 }
 
 console.log('9. The service is stopped after the notice, before the link');
