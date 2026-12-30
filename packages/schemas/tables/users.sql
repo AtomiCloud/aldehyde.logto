@@ -77,3 +77,8 @@ create index users__primary_email_lower
 create index users__username_lower
   on users (tenant_id, username_lower)
   where username_lower is not null;
+
+/* AtomiCloud fork: one Google account opens at most one user of a tenant, whoever writes the link. */
+create unique index users__identities_google_user_id
+  on users (tenant_id, (identities->'google'->>'userId'))
+  where identities->'google'->>'userId' is not null;

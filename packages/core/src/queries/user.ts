@@ -7,8 +7,10 @@ import type { CommonQueryMethods } from '@silverhand/slonik';
 import { sql } from '@silverhand/slonik';
 
 import { buildUpdateWhereWithPool } from '#src/database/update-where.js';
+import RequestError from '#src/errors/RequestError/index.js';
 import { buildProviderAlreadyLinkedError } from '#src/errors/RequestError/provider-already-linked.js';
 import { DeletionError } from '#src/errors/SlonikError/index.js';
+import { readAccountLinkConfig } from '#src/utils/account-link-config.js';
 import assertThat from '#src/utils/assert-that.js';
 import type { Search } from '#src/utils/search.js';
 import { buildConditionsFromSearch } from '#src/utils/search.js';
@@ -104,7 +106,11 @@ export const userSearchKeys = Object.freeze([
  */
 export const userSearchFields = Object.freeze(Object.values(pick(Users.fields, ...userSearchKeys)));
 
-export const createUserQueries = (pool: CommonQueryMethods) => {
+export const createUserQueries = (
+  pool: CommonQueryMethods,
+  // AtomiCloud fork: see `updateUserWithNewSocialIdentity`
+  accountLinkTarget = readAccountLinkConfig(process.env)?.target
+) => {
   const findUserByUsername = async (username: string, caseSensitive: boolean) =>
     pool.maybeOne<User>(sql`
       select ${sql.join(Object.values(fields), sql`,`)}
@@ -465,6 +471,9 @@ export const createUserQueries = (pool: CommonQueryMethods) => {
    * AtomiCloud fork: update the user of a sign-in that links a social identity. The identity of a
    * provider that was linked first stays: the row is locked and read here, and another identity of
    * the same provider gets the same 422 as the check before the submission; nothing is written.
+   *
+   * With `ACCOUNT_LINK_ONLY` a sign-in links that provider only when the address that the provider
+   * checked is the email of the user. Any other address is connected in the account center.
    */
   const updateUserWithNewSocialIdentity = async (
     id: string,
@@ -472,17 +481,28 @@ export const createUserQueries = (pool: CommonQueryMethods) => {
     set: Partial<Omit<OmitAutoSetFields<CreateUser>, 'identities'>>
   ) =>
     pool.transaction(async (transaction) => {
-      const current = await transaction.one<Pick<User, 'identities'>>(sql`
-        select ${fields.identities}
+      const current = await transaction.one<Pick<User, 'identities' | 'primaryEmail'>>(sql`
+        select ${fields.identities}, ${fields.primaryEmail}
         from ${table}
         where ${fields.id} = ${id}
         for update
       `);
 
-      for (const [target, { userId }] of Object.entries(newIdentities)) {
+      for (const [target, { userId, details }] of Object.entries(newIdentities)) {
         const linked = current.identities[target];
 
         assertThat(!linked || linked.userId === userId, buildProviderAlreadyLinkedError(target));
+
+        if (!linked && target === accountLinkTarget) {
+          // Connectors leave `email` out when the provider did not check it
+          const checkedEmail = details?.email;
+
+          assertThat(
+            typeof checkedEmail === 'string' &&
+              checkedEmail.toLowerCase() === current.primaryEmail?.toLowerCase(),
+            new RequestError({ code: 'auth.forbidden', status: 403 })
+          );
+        }
       }
 
       return createUserUpdate(transaction)(id, { ...set, identities: newIdentities });

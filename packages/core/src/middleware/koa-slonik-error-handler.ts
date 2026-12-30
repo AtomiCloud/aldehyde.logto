@@ -10,6 +10,7 @@ import {
 import type { Middleware } from 'koa';
 import { DatabaseError } from 'pg-protocol';
 
+import { buildAccountLinkRefusedError } from '#src/errors/RequestError/account-link.js';
 import RequestError from '#src/errors/RequestError/index.js';
 import { DeletionError, InsertionError, UpdateError } from '#src/errors/SlonikError/index.js';
 
@@ -118,6 +119,11 @@ export default function koaSlonikErrorHandler<StateT, ContextT>(): Middleware<St
             code: 'user.phone_already_in_use',
             status: 422,
           });
+        }
+
+        // AtomiCloud fork: one Google account opens one user, whoever writes the link
+        if (error.constraint === 'users__identities_google_user_id') {
+          throw buildAccountLinkRefusedError('google');
         }
 
         if (error.constraint === 'custom_profile_fields__name') {
