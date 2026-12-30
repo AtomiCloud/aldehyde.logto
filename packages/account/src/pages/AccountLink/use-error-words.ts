@@ -1,38 +1,61 @@
-import { type ExperienceSocialConnector, type RequestErrorBody } from '@logto/schemas';
-import { useCallback } from 'react';
+import { type ExperienceSocialConnector } from '@logto/schemas';
+import { useCallback, useContext } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import ReauthPromptContext from '@ac/Providers/ReauthPromptProvider/ReauthPromptContext';
+import { type ErrorHandlers } from '@ac/hooks/use-error-handler';
 import { getLocalizedConnectorName } from '@ac/utils/social-connector';
 
-const wordsByCode = Object.freeze({
-  'user.account_link_refused': 'account_center.connect.refused',
-  'user.account_link_expired': 'account_center.connect.expired',
-  'user.account_link_try_again': 'account_center.connect.try_again',
-  'verification_code.not_found': 'account_center.verification.error_invalid_code',
-  'verification_code.code_mismatch': 'account_center.verification.error_invalid_code',
-  'verification_code.expired': 'account_center.verification.error_invalid_code',
-  'verification_code.exceed_max_try': 'account_center.verification.error_invalid_code',
-} as const);
+const codeWords = 'account_center.verification.error_invalid_code';
 
-const isKnownCode = (code: string): code is keyof typeof wordsByCode => code in wordsByCode;
+/** A map, so that a code like `constructor` finds nothing. */
+const wordsByCode = new Map([
+  ['user.account_link_refused', 'account_center.connect.refused'],
+  ['user.account_link_expired', 'account_center.connect.expired'],
+  ['verification_code.not_found', codeWords],
+  ['verification_code.code_mismatch', codeWords],
+  ['verification_code.expired', codeWords],
+  ['verification_code.exceed_max_try', codeWords],
+] as const satisfies ReadonlyArray<readonly [string, string]>);
+
+type Words = typeof wordsByCode extends Map<string, infer Key> ? Key : never;
 
 /**
- * AtomiCloud fork: the words for an error, in the language of the page. The server answers in the
+ * AtomiCloud fork: the words for a refusal, in the language of the page. The server answers in the
  * language of the browser, and only in a built-in one: a language with custom phrases is unknown to it.
- * Its words are left for every other code.
+ * So its own words are never shown. A code without words here gets "try again": only for an answer
+ * after which nothing was changed.
  */
 const useErrorWords = (connector?: ExperienceSocialConnector) => {
   const {
     t,
     i18n: { language },
   } = useTranslation();
+  const { requestReauthPrompt } = useContext(ReauthPromptContext);
   const connectorName = connector ? getLocalizedConnectorName(connector, language) : '';
 
-  return useCallback(
-    ({ code, message }: Pick<RequestErrorBody, 'code' | 'message'>): string =>
-      isKnownCode(code) ? t(wordsByCode[code], { connector: connectorName }) : message,
+  const getErrorWords = useCallback(
+    (code: string): string =>
+      t(new Map<string, Words>(wordsByCode).get(code) ?? 'account_center.connect.try_again', {
+        connector: connectorName,
+      }),
     [connectorName, t]
   );
+
+  /** For `useErrorHandler`: every code gets the words of the page, and a dead token a new sign-in. */
+  const getErrorHandlers = useCallback(
+    (show: (words: string) => void): ErrorHandlers => ({
+      'auth.unauthorized': () => {
+        requestReauthPrompt();
+      },
+      global: ({ code }) => {
+        show(getErrorWords(code));
+      },
+    }),
+    [getErrorWords, requestReauthPrompt]
+  );
+
+  return { getErrorWords, getErrorHandlers };
 };
 
 export default useErrorWords;

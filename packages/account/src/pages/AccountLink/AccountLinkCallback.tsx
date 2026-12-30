@@ -20,7 +20,7 @@ type Props = {
 };
 
 /**
- * The answer of the server for a link that it did not write. Undefined when nobody can tell: the
+ * The code of the server for a link that it did not write. Undefined when nobody can tell: the
  * answer is lost, too late, or not a decision of the server. Then the link may be there.
  */
 const readRefusal = async (error: unknown) => {
@@ -29,9 +29,15 @@ const readRefusal = async (error: unknown) => {
   }
 
   const body = await trySafe(error.response.json<RequestErrorBody>());
-  const isDecision = error.response.status < 500 || body?.code === 'user.account_link_try_again';
+  // Not only the service answers: something in between can as well, also with a body
+  if (typeof body?.code !== 'string') {
+    return;
+  }
 
-  return isDecision && body?.message ? body : undefined;
+  const { status } = error.response;
+  const isDecision = status < 500 && status !== 408;
+
+  return isDecision || body.code === 'user.account_link_try_again' ? body.code : undefined;
 };
 
 /** AtomiCloud fork: the way back from the provider, see `./index.tsx`. */
@@ -45,7 +51,7 @@ const AccountLinkCallback = ({ returnUrl }: Props) => {
   const verifySocial = useApi(verifySocialVerification, { silent: true });
   const linkSocial = useApi(linkSocialIdentity, { silent: true });
   const handleError = useErrorHandler();
-  const getErrorWords = useErrorWords(
+  const { getErrorWords, getErrorHandlers } = useErrorWords(
     experienceSettings?.socialConnectors.find(({ id }) => id === connectorId)
   );
 
@@ -78,11 +84,7 @@ const AccountLinkCallback = ({ returnUrl }: Props) => {
 
     const showError = async (error: unknown) => {
       setErrorMessage(t('error.unknown'));
-      await handleError(error, {
-        global: (refusal) => {
-          setErrorMessage(getErrorWords(refusal));
-        },
-      });
+      await handleError(error, getErrorHandlers(setErrorMessage));
     };
 
     const finish = async () => {
@@ -116,6 +118,7 @@ const AccountLinkCallback = ({ returnUrl }: Props) => {
     void finish();
   }, [
     connectorId,
+    getErrorHandlers,
     getErrorWords,
     handleError,
     isLoadingExperience,

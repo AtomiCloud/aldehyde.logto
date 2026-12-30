@@ -311,6 +311,7 @@ console.log('7b. In a language that only has custom phrases');
     title: 'Sambungkan log masuk lain',
     refused: 'Akaun {{connector}} ini tidak dapat disambungkan. Tiada apa-apa diubah. Tulis kepada sokongan.',
     try_again: 'Kami tidak dapat menyambungkannya buat masa ini. Tiada apa-apa diubah. Cuba lagi.',
+    result_unknown: 'Kami tidak pasti sama ada ia berjaya. Kembali dan semak.',
   } } });
   const { context, page } = await signInToPage('fourth@example.test', `${start}?ui_locales=ms-MY%20ms`);
   const text = await words(page);
@@ -326,6 +327,21 @@ console.log('7b. In a language that only has custom phrases');
   const again = await waitForWords(page, /Nothing was changed|Tiada apa-apa diubah/);
   check('try again', /Kami tidak dapat menyambungkannya buat masa ini\./.test(again), again);
   await noticeMode('accepted');
+
+  // Answers that this service does not give today: the page must not show their text
+  const other = 'A text in another language';
+  const answer = async (path, status, body, expected, what) => {
+    await page.route(path, (route) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ message: other, ...body }) }));
+    await page.goto(`${start}?ui_locales=ms-MY%20ms`);
+    await connect(page);
+    const shown = await waitForWords(page, /Tiada apa-apa diubah|Kami tidak pasti|A text in another language/);
+    check(what, expected.test(shown) && !shown.includes(other), shown);
+    await page.unroute(path);
+  };
+  const link = '**/api/my-account/identities';
+  await answer(link, 422, { code: 'user.made_up' }, /Kami tidak dapat menyambungkannya buat masa ini\./, 'a refusal with a code that the page does not know');
+  await answer(link, 504, {}, /Kami tidak pasti sama ada ia berjaya\./, 'something in between answers with a text: nobody knows');
+  await answer('**/api/verifications/social/verify', 422, { code: 'constructor' }, /Kami tidak dapat menyambungkannya buat masa ini\./, 'the proof of the provider is refused with a code that the page does not know');
   await context.close();
 }
 
