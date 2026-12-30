@@ -481,8 +481,10 @@ export const createUserQueries = (
     set: Partial<Omit<OmitAutoSetFields<CreateUser>, 'identities'>>
   ) =>
     pool.transaction(async (transaction) => {
-      const current = await transaction.one<Pick<User, 'identities' | 'primaryEmail'>>(sql`
-        select ${fields.identities}, ${fields.primaryEmail}
+      const current = await transaction.one<
+        Pick<User, 'identities'> & Partial<Pick<User, 'primaryEmail'>>
+      >(sql`
+        select ${fields.identities}${accountLinkTarget ? sql`, ${fields.primaryEmail}` : sql``}
         from ${table}
         where ${fields.id} = ${id}
         for update
