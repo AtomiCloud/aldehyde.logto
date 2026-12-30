@@ -87,7 +87,9 @@ plant "3 seconds" "${notice}" 's/timeoutMs = 3000/timeoutMs = 4700/' "${notice_t
 plant "no address in the log" "${notice}" 's/not accepted \(/not accepted for ${notice.email} (/' "${notice_test}"
 plant "the page knows the switch" "build/middleware/koa-account-center-ssr.js" 's/!signInExperience \&\& !accountLink/!signInExperience/' build/middleware/koa-account-center-ssr.account-link.test.js
 
-# The page, whose tests read the source
+# The page, whose tests read the source and do not start with the Node options of core
+core_options="${NODE_OPTIONS}"
+unset NODE_OPTIONS
 pushd "${root}/packages/account" >/dev/null
 page="src/pages/AccountLink"
 plant "nothing but the page of the act" src/App.tsx 's/return accountLink \? <AccountLinkMain .* : /return /' "${page}"
@@ -97,6 +99,7 @@ plant "the state of the redirect at the page" "${page}/AccountLinkCallback.tsx" 
 plant "an error when the user can not be read" "${page}/AccountLinkMain.tsx" 's/hasFailed = isReadFailure\(userInfoError\)/hasFailed = isRefused/' "${page}"
 plant "the page does not know what became of a lost answer" "${page}/AccountLinkCallback.tsx" "s/error\.response\.status < 500 \|\| .*;/true;/" "${page}"
 popd >/dev/null
+export NODE_OPTIONS="${core_options}"
 
 # The unique index is in the database, not in the code
 psql_q() { docker exec "${container}" psql -qAtU postgres logto -c "$1"; }
