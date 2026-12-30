@@ -1,6 +1,7 @@
 // Drives a real browser through the account page of a built image with ACCOUNT_LINK_ONLY: sign in, a code, the real
 // Google connector, the notice, the way back. What an account has is read from the Management API, never from the page.
 import { createHmac } from 'node:crypto';
+import { existsSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 
 /* eslint-disable @silverhand/fp/no-let, @silverhand/fp/no-mutation, @silverhand/fp/no-mutating-methods, no-await-in-loop */
@@ -334,6 +335,55 @@ console.log('8. The API of the sign-in page: Google only with the address of the
   check('nothing changed', kept(await user(before.id)) === kept(before));
   const same = await addAtSignIn('fourth@example.test', google('g-fourth', 'Fourth@example.test'));
   check('the address of the account: linked, as before', same.submit.status === 200 && (await user(before.id)).identities.google?.userId === 'g-fourth', same);
+}
+
+console.log('9. The service is stopped after the notice, before the link');
+{
+  await person(google('g-fifth', 'fifth.g@example.test'));
+  const { context, page } = await signInToPage('fifth@example.test');
+  const before = await byEmail('fifth@example.test');
+  const sent = (await notices()).length;
+  await noticeMode('silent');
+  await connect(page);
+  for (let i = 0; i < 150 && (await notices()).length === sent; i += 1) await wait(50);
+  const { eventId } = JSON.parse((await notices()).at(-1).body);
+  writeFileSync('/out/stop-the-service', '');
+  for (let i = 0; i < 100 && existsSync('/out/stop-the-service'); i += 1) await wait(100);
+  let isBack = false;
+  for (let i = 0; i < 120 && !isBack; i += 1) {
+    isBack = await fetch(`${auth}/oidc/.well-known/openid-configuration`).then((r) => r.ok, () => false);
+    await wait(500);
+  }
+  check('it was stopped and came back', isBack && !existsSync('/out/stop-the-service'));
+  check('nothing was linked', kept(await user(before.id)) === kept(before));
+  const { body } = await call('GET', `/users/${before.id}/account-link-events/${eventId}`);
+  check('the event that the receiver knows is still there, and open', body.state === 'open', body);
+
+  console.log('10. The answer to the link is lost');
+  await noticeMode('accepted');
+  await page.route('**/api/my-account/identities', async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  await page.goto(start);
+  await connect(page);
+  await page.getByRole('button', { name: 'Go back' }).waitFor();
+  const next = JSON.parse((await notices()).at(-1).body).eventId;
+  const { body: written } = await call('GET', `/users/${before.id}/account-link-events/${next}`);
+  check('the link is written, and the receiver is told so', written.state === 'committed' && next !== eventId && (await user(before.id)).identities.google?.userId === 'g-fifth', written);
+  const { body: first } = await call('GET', `/users/${before.id}/account-link-events/${eventId}`);
+  check('the event of before is not the one that linked', first.state === 'open', first);
+  await page.goto(start);
+  check('the page leaves at once: it is connected', (await arrives(page)) === true, page.url());
+  await context.close();
+}
+
+console.log('11. The description of the APIs');
+{
+  const response = await fetch(`${auth}/api/swagger.json`);
+  const { paths = {} } = response.ok ? await response.json() : {};
+  const event = '/api/users/{userId}/account-link-events/{eventId}';
+  check('has the two for the receiver', Boolean(paths[event]?.get?.description && paths[`${event}/acknowledgement`]?.post?.description), response.status);
 }
 
 await browser.close();
