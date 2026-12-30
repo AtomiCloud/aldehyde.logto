@@ -101,6 +101,15 @@ const open = (path: string, pageContext: Partial<PageContextType> = {}, isAuthen
 describe('the account center with ACCOUNT_LINK_ONLY', () => {
   const placeholder: unknown = Reflect.get(window, 'logtoSsr');
 
+  beforeAll(() => {
+    // Every browser has it, the one of the tests does not
+    // eslint-disable-next-line @silverhand/fp/no-mutating-methods
+    Object.defineProperty(globalThis, 'crypto', {
+      configurable: true,
+      value: { ...globalThis.crypto, randomUUID: () => '00000000-0000-0000-0000-000000000000' },
+    });
+  });
+
   beforeEach(() => {
     Reflect.set(window, 'logtoSsr', {
       accountLink: { target: 'google', returnUrl },
