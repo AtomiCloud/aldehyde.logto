@@ -31,8 +31,8 @@ describe('first screen', () => {
       const experience = new ExpectExperience(await browser.newPage());
       const url = new URL(demoAppUrl);
       url.searchParams.set('first_screen', 'sign_in');
-      await experience.page.goto(url.href, { waitUntil: 'networkidle0' });
-      experience.toBeAt('sign-in');
+      await experience.page.goto(url.href);
+      await experience.waitToBeAt('sign-in');
       await experience.page.close();
     });
   });
@@ -42,8 +42,8 @@ describe('first screen', () => {
       const experience = new ExpectExperience(await browser.newPage());
       const url = new URL(demoAppUrl);
       url.searchParams.set('first_screen', 'register');
-      await experience.page.goto(url.href, { waitUntil: 'networkidle0' });
-      experience.toBeAt('register');
+      await experience.page.goto(url.href);
+      await experience.waitToBeAt('register');
       await experience.page.close();
     });
   });
@@ -56,8 +56,8 @@ describe('first screen', () => {
       const experience = new ExpectExperience(await browser.newPage());
       const url = new URL(demoAppUrl);
       url.searchParams.set('first_screen', 'single_sign_on');
-      await experience.page.goto(url.href, { waitUntil: 'networkidle0' });
-      experience.toBeAt('single-sign-on');
+      await experience.page.goto(url.href);
+      await experience.waitToBeAt('single-sign-on');
       await experience.page.close();
     });
 
@@ -69,8 +69,8 @@ describe('first screen', () => {
       const experience = new ExpectExperience(await browser.newPage());
       const url = new URL(demoAppUrl);
       url.searchParams.set('first_screen', 'single_sign_on');
-      await experience.page.goto(url.href, { waitUntil: 'networkidle0' });
-      experience.toBeAt('sign-in');
+      await experience.page.goto(url.href);
+      await experience.waitToBeAt('sign-in');
       await experience.page.close();
     });
   });
@@ -121,8 +121,8 @@ describe('first screen', () => {
     });
 
     it('should render all identifiers', async () => {
-      await experience.page.goto(url.href, { waitUntil: 'networkidle0' });
-      experience.toBeAt('identifier-sign-in');
+      await experience.page.goto(url.href);
+      await experience.waitToBeAt('identifier-sign-in');
       await experience.toMatchElement('label', { text: 'Username / Email / Phone number' });
     });
 
@@ -131,15 +131,15 @@ describe('first screen', () => {
         'identifier',
         [SignInIdentifier.Username, SignInIdentifier.Email].join(' ')
       );
-      await experience.page.goto(url.href, { waitUntil: 'networkidle0' });
-      experience.toBeAt('identifier-sign-in');
+      await experience.page.goto(url.href);
+      await experience.waitToBeAt('identifier-sign-in');
       await experience.toMatchElement('label', { text: 'Username / Email' });
     });
 
     it('should render only Email identifier', async () => {
       url.searchParams.set('identifier', SignInIdentifier.Email);
-      await experience.page.goto(url.href, { waitUntil: 'networkidle0' });
-      experience.toBeAt('identifier-sign-in');
+      await experience.page.goto(url.href);
+      await experience.waitToBeAt('identifier-sign-in');
       await experience.toMatchElement('label', { text: 'Email' });
     });
 
@@ -148,8 +148,8 @@ describe('first screen', () => {
         'identifier',
         [SignInIdentifier.Email, SignInIdentifier.Phone].join(' ')
       );
-      await experience.page.goto(url.href, { waitUntil: 'networkidle0' });
-      experience.toBeAt('identifier-sign-in');
+      await experience.page.goto(url.href);
+      await experience.waitToBeAt('identifier-sign-in');
       await experience.toMatchElement('label', { text: 'Email / Phone number' });
     });
 
@@ -165,9 +165,7 @@ describe('first screen', () => {
         },
       });
       await experience.page.goto(url.href);
-      await experience.page.waitForNetworkIdle();
-
-      experience.toBeAt('sign-in');
+      await experience.waitToBeAt('sign-in');
     });
   });
 
@@ -199,13 +197,13 @@ describe('first screen', () => {
     });
 
     it('should render all identifiers', async () => {
-      await experience.page.goto(url.href, { waitUntil: 'networkidle0' });
+      await experience.page.goto(url.href);
       await experience.toMatchElement('label', { text: 'Email / Phone number' });
     });
 
     it('should render filtered identifier Email', async () => {
       url.searchParams.set('identifier', SignInIdentifier.Email);
-      await experience.page.goto(url.href, { waitUntil: 'networkidle0' });
+      await experience.page.goto(url.href);
       await experience.toMatchElement('label', { text: 'Email' });
     });
 
@@ -218,8 +216,8 @@ describe('first screen', () => {
         },
       });
 
-      await experience.page.goto(url.href, { waitUntil: 'networkidle0' });
-      experience.toBeAt('sign-in');
+      await experience.page.goto(url.href);
+      await experience.waitToBeAt('sign-in');
     });
 
     it('should fallback to sign-in page if sign-in mode is `SignIn` only', async () => {
@@ -228,8 +226,8 @@ describe('first screen', () => {
         signInMode: SignInMode.SignIn,
       });
 
-      await experience.page.goto(url.href, { waitUntil: 'networkidle0' });
-      experience.toBeAt('sign-in');
+      await experience.page.goto(url.href);
+      await experience.waitToBeAt('sign-in');
     });
   });
 
@@ -259,8 +257,8 @@ describe('first screen', () => {
     });
 
     it('should be landed on reset password page directly and render all identifiers', async () => {
-      await experience.page.goto(url.href, { waitUntil: 'networkidle0' });
-      experience.toBeAt('reset-password');
+      await experience.page.goto(url.href);
+      await experience.waitToBeAt('reset-password');
       await experience.toMatchElement('label', { text: 'Email / Phone number' });
     });
 
@@ -270,8 +268,8 @@ describe('first screen', () => {
       });
       await clearConnectorsByTypes([ConnectorType.Email, ConnectorType.Sms]);
 
-      await experience.page.goto(url.href, { waitUntil: 'networkidle0' });
-      experience.toBeAt('sign-in');
+      await experience.page.goto(url.href);
+      await experience.waitToBeAt('sign-in');
 
       // Reset SMS & Email connectors
       await setEmailConnector();
@@ -290,8 +288,8 @@ describe('first screen', () => {
     ])('should render filtered identifiers', async ({ value, label }) => {
       url.searchParams.delete('identifier');
       url.searchParams.set('identifier', value);
-      await experience.page.goto(url.href, { waitUntil: 'networkidle0' });
-      experience.toBeAt('reset-password');
+      await experience.page.goto(url.href);
+      await experience.waitToBeAt('reset-password');
       await experience.toMatchElement('label', { text: label });
     });
   });
