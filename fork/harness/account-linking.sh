@@ -6,6 +6,7 @@
 # Usage:
 #   fork/harness/account-linking.sh <image-ref>
 #   PLANT=no-linking fork/harness/account-linking.sh <image-ref>   # planted failure: must end red
+#   SCENARIO=connect-google.mjs fork/harness/account-linking.sh <image-ref>   # ACCOUNT_LINK_ONLY; PLANT=switch-off must end red
 # Env (optional): OUT (folder for the pictures, default: a temporary one)
 set -euo pipefail
 
@@ -17,6 +18,13 @@ readonly work="$(mktemp -d)"
 readonly out="${OUT:-${work}/pictures}"
 readonly m2m_id="aldehyde-linking"
 readonly m2m_secret="aldehyde-linking-probe-only"
+readonly scenario="${SCENARIO:-drive.mjs}"
+readonly notice_key="made-up-key-for-the-stand-in-of-this-harness"
+switch=()
+if [[ "${scenario}" == connect-google.mjs && "${PLANT:-}" != switch-off ]]; then
+  switch=(-e ACCOUNT_LINK_ONLY=google -e ACCOUNT_LINK_NOTICE_URL=http://notice.example.test/account-link
+    -e "ACCOUNT_LINK_NOTICE_KEY=${notice_key}" -e ACCOUNT_LINK_RETURN_URL=https://site.example.test/profile)
+fi
 
 fail() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
 cleanup() {
@@ -30,7 +38,7 @@ trap cleanup EXIT
 mkdir -p "${out}" "${work}/tls"
 chmod 777 "${out}"
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=stand-in' \
-  -addext 'subjectAltName=DNS:accounts.google.com,DNS:oauth2.googleapis.com,DNS:openidconnect.googleapis.com,DNS:mail.example.test' \
+  -addext 'subjectAltName=DNS:accounts.google.com,DNS:oauth2.googleapis.com,DNS:openidconnect.googleapis.com,DNS:mail.example.test,DNS:site.example.test' \
   -keyout "${work}/tls/key.pem" -out "${work}/tls/cert.pem" 2>/dev/null
 chmod 755 "${work}" "${work}/tls"
 chmod 644 "${work}/tls/"*.pem
@@ -47,6 +55,7 @@ docker run -d --name "${name}-google" --network "${name}" -v "${work}/tls:/tls:r
   --network-alias accounts.google.com --network-alias oauth2.googleapis.com \
   --network-alias openidconnect.googleapis.com --network-alias mail.example.test \
   --network-alias control.example.test --network-alias app.example.test \
+  --network-alias notice.example.test --network-alias site.example.test \
   "${name}" node stand-in.mjs >/dev/null
 
 scripts=(--tmpfs /etc/logto/packages/cli/alteration-scripts:uid=10001,gid=10001)
@@ -57,7 +66,7 @@ docker run -d --name "${name}-core" --network "${name}" --network-alias auth.exa
   --user 10001:10001 "${scripts[@]}" -v "${work}/tls:/tls:ro" \
   -e NODE_ENV=production -e NODE_EXTRA_CA_CERTS=/tls/cert.pem -e "DB_URL=${database_url}" \
   -e ENDPOINT=http://auth.example.test:3001 \
-  -e "SEED_M2M_CLIENT_ID=${m2m_id}" -e "SEED_M2M_CLIENT_SECRET=${m2m_secret}" "${image}" >/dev/null
+  -e "SEED_M2M_CLIENT_ID=${m2m_id}" -e "SEED_M2M_CLIENT_SECRET=${m2m_secret}" ${switch[@]+"${switch[@]}"} "${image}" >/dev/null
 ready=
 for _ in $(seq 1 120); do
   if docker exec "${name}-google" node -e \
@@ -73,6 +82,10 @@ docker exec "${name}-google" node -e \
 
 result=0
 docker run --rm --network "${name}" --ipc=host -v "${out}:/out" -e "PLANT=${PLANT:-}" \
-  -e "M2M_ID=${m2m_id}" -e "M2M_SECRET=${m2m_secret}" "${name}" node drive.mjs || result=$?
+  -e "M2M_ID=${m2m_id}" -e "M2M_SECRET=${m2m_secret}" -e "NOTICE_KEY=${notice_key}" "${name}" node "${scenario}" || result=$?
+# no address, no ID of an attempt and no key may be in the log of the service
+if [[ "${scenario}" == connect-google.mjs ]] && docker logs "${name}-core" 2>&1 | grep -F '[account-link]' | grep -qE '@|example|made-up'; then
+  fail 'the log says too much'
+fi
 if [[ "${result}" != 0 ]]; then docker logs "${name}-core" 2>&1 | grep -iE 'error|warn' | tail -15 >&2 || true; fi
 exit "${result}"
