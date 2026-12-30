@@ -99,6 +99,16 @@ describe('sendAccountLinkNotice', () => {
     expect(JSON.stringify(warn.mock.calls)).not.toMatch(/example\.test|event-1|user-1|127\.0/);
   });
 
+  it('takes a failure that is no error for a no', async () => {
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockRejectedValueOnce('somebody@example.test');
+
+    await expect(send()).rejects.toMatchObject(tryAgain);
+    fetchSpy.mockRestore();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(warn.mock.calls)).toContain('no answer');
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('example.test');
+  });
+
   it.each<[string, (response: ServerResponse) => void]>([
     [
       'no answer',

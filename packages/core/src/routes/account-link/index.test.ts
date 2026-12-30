@@ -87,9 +87,14 @@ const socialData = {
   connectorId: 'google',
   connectorSession: { state: 'state-1', redirectUri },
 };
+const encryptedTokenSet = {
+  encryptedTokenSetBase64: 'dG9rZW5z',
+  metadata: { hasRefreshToken: false },
+};
 const records: Record<string, JsonObject> = {
   'code-record': codeData,
   'social-record': { ...socialData, socialUserInfo },
+  'record-with-tokens': { ...socialData, socialUserInfo, encryptedTokenSet },
 };
 
 const accessToken = {
@@ -141,6 +146,7 @@ const getConnector = jest.fn(async () => connector('google'));
 const getUserInfoWithOptionalTokenResponse = jest.fn(async (..._: unknown[]) => ({
   userInfo: socialUserInfo,
 }));
+const upsertSocialTokenSetSecret = jest.fn();
 const passcodes = {
   createPasscode: jest.fn(async (..._: unknown[]) => ({})),
   sendPasscode: jest.fn(),
@@ -166,7 +172,7 @@ const createUserRouter = (accountLink?: typeof config, tenantId = defaultTenantI
     } as unknown as Partial2<Queries>,
     undefined,
     {
-      socials: { getConnector, getUserInfoWithOptionalTokenResponse },
+      socials: { getConnector, getUserInfoWithOptionalTokenResponse, upsertSocialTokenSetSecret },
       passcodes,
     } as unknown as Partial2<Libraries>
   );
@@ -572,6 +578,34 @@ describe('the user APIs with ACCOUNT_LINK_ONLY', () => {
       );
       expect(order).toEqual(order.slice().sort((one, other) => one - other));
       expect(updateUserById).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, () => Promise<unknown>]>([
+      ['kept', async () => ({ id: 'secret-1' })],
+      [
+        'lost',
+        async () => {
+          throw new Error('no place for the tokens');
+        },
+      ],
+    ])('stands when the tokens of the provider are %s', async (_, keep) => {
+      attempts.findOpen.mockResolvedValueOnce({
+        ...ready,
+        socialVerificationId: 'record-with-tokens',
+      });
+      upsertSocialTokenSetSecret.mockImplementationOnce(keep);
+
+      await expect(steps.link('record-with-tokens')).resolves.toMatchObject({ status: 204 });
+      expect(attempts.commit).toHaveBeenCalledTimes(1);
+      expect(upsertSocialTokenSetSecret).toHaveBeenCalledWith(user.id, {
+        encryptedTokenSet,
+        socialConnectorRelationPayload: {
+          connectorId: 'google',
+          target: 'google',
+          identityId: 'sub-1',
+        },
+      });
+      expect(attempts.cleanUp).toHaveBeenCalledTimes(1);
     });
 
     it('is not written when the notice was not accepted', async () => {

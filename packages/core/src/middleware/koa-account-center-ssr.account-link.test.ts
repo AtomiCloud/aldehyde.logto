@@ -46,4 +46,20 @@ describe('the account page with ACCOUNT_LINK_ONLY', () => {
       expect(ctx.body).not.toMatch(/notice|kkk/);
     }
   );
+
+  it('leaves the page as it is without the switch and without settings', async () => {
+    const tenant = new MockTenant(undefined, undefined, undefined, {
+      signInExperiences: {
+        getAccountCenterSsrSignInExperience: jest.fn(async () => {
+          throw new Error('no settings');
+        }),
+      },
+    });
+    const body = '<script>window.logtoSsr="__LOGTO_ACCOUNT_CENTER_SSR__";</script>';
+    const ctx = { ...createContextWithRouteParameters(), locale: 'en', body };
+
+    await koaAccountCenterSsr(tenant.libraries)(ctx, jest.fn());
+
+    expect(ctx.body).toBe(body);
+  });
 });
