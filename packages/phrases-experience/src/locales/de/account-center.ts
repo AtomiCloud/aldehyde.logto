@@ -179,6 +179,7 @@ const account_center = {
       'Wenn Sie {{connector}} entfernen, können Sie sich möglicherweise nicht mehr damit anmelden, bis Sie es erneut hinzufügen.',
   },
   connect: {
+    result_unknown: 'Wir wissen nicht, ob es geklappt hat. Gehen Sie zurück und sehen Sie nach.',
     title: 'Weitere Anmeldung verbinden',
     description:
       'Zuerst senden wir einen Code an {{email}}. Dann wählen Sie Ihr {{connector}}-Konto.',

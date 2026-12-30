@@ -170,6 +170,7 @@ const account_center = {
       'Jeśli usuniesz {{connector}}, możesz nie być w stanie zalogować się za jego pomocą, dopóki nie dodasz go ponownie.',
   },
   connect: {
+    result_unknown: 'Nie wiemy, czy się udało. Wróć i sprawdź.',
     title: 'Połącz inny sposób logowania',
     description:
       'Najpierw wyślemy kod na adres {{email}}. Potem wybierzesz swoje konto {{connector}}.',

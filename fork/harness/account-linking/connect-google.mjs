@@ -368,6 +368,9 @@ console.log('9. The service is stopped after the notice, before the link');
   await page.goto(start);
   await connect(page);
   await page.getByRole('button', { name: 'Go back' }).waitFor();
+  const lost = await words(page);
+  check('the page says that it does not know', /We don't know if it worked\. Go back and look\./.test(lost) && !/Nothing was changed/.test(lost), lost);
+  await shot(page, 'not-known');
   const next = JSON.parse((await notices()).at(-1).body).eventId;
   const { body: written } = await call('GET', `/users/${before.id}/account-link-events/${next}`);
   check('the link is written, and the receiver is told so', written.state === 'committed' && next !== eventId && (await user(before.id)).identities.google?.userId === 'g-fifth', written);
@@ -375,6 +378,19 @@ console.log('9. The service is stopped after the notice, before the link');
   check('the event of before is not the one that linked', first.state === 'open', first);
   await page.goto(start);
   check('the page leaves at once: it is connected', (await arrives(page)) === true, page.url());
+
+  let reads = 0;
+  await page.route('**/api/my-account', async (route) => {
+    reads += 1;
+    await route.fulfill({ status: 500, contentType: 'application/json', body: '{"code":"entity.unknown","message":"x"}' });
+  });
+  await page.goto(start);
+  await page.getByRole('button', { name: 'Go back' }).waitFor();
+  const readsBefore = reads;
+  await wait(4000);
+  check('the user can not be read: an error, not a circle', reads === readsBefore && /Something went wrong/.test(await words(page)), { reads, readsBefore });
+  await page.getByRole('button', { name: 'Go back' }).click();
+  check('and the way out', (await arrives(page)) === true, page.url());
   await context.close();
 }
 

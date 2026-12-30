@@ -168,6 +168,7 @@ const account_center = {
       '{{connector}}を削除すると、再度追加するまでそのアカウントでサインインできなくなる可能性があります。',
   },
   connect: {
+    result_unknown: '成功したかどうか確認できませんでした。戻って確認してください。',
     title: '別のサインイン方法を連携',
     description:
       'まず {{email}} にコードを送信します。その後、{{connector}} アカウントを選択します。',

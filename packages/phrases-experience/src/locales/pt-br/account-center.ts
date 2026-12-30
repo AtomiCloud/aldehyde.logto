@@ -173,6 +173,7 @@ const account_center = {
       'Se você remover {{connector}}, talvez não consiga entrar com essa conta até adicioná-la novamente.',
   },
   connect: {
+    result_unknown: 'Não sabemos se funcionou. Volte e confira.',
     title: 'Conectar outra forma de entrar',
     description:
       'Primeiro enviamos um código para {{email}}. Depois você escolhe sua conta {{connector}}.',

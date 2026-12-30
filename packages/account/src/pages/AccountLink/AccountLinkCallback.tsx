@@ -1,3 +1,6 @@
+import { type RequestErrorBody } from '@logto/schemas';
+import { trySafe } from '@silverhand/essentials';
+import { HTTPError } from 'ky';
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams, useSearchParams } from 'react-router-dom';
@@ -12,6 +15,21 @@ import { accountStorage } from '@ac/utils/session-storage';
 
 type Props = {
   readonly returnUrl: string;
+};
+
+/**
+ * The words of the server for a link that it did not write. Undefined when nobody can tell: the
+ * answer is lost, too late, or not a decision of the server. Then the link may be there.
+ */
+const readRefusal = async (error: unknown) => {
+  if (!(error instanceof HTTPError)) {
+    return;
+  }
+
+  const body = await trySafe(error.response.json<Partial<RequestErrorBody>>());
+  const isDecision = error.response.status < 500 || body?.code === 'user.account_link_try_again';
+
+  return isDecision ? body?.message : undefined;
 };
 
 /** AtomiCloud fork: the way back from the provider, see `./index.tsx`. */
@@ -80,7 +98,9 @@ const AccountLinkCallback = ({ returnUrl }: Props) => {
       const [linkError] = await linkSocial(flow.verificationRecordId);
 
       if (linkError) {
-        await showError(linkError);
+        setErrorMessage(
+          (await readRefusal(linkError)) ?? t('account_center.connect.result_unknown')
+        );
         return;
       }
 

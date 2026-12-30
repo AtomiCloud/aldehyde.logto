@@ -1,10 +1,11 @@
 import { useLogto } from '@logto/react';
-import { HTTPError } from 'ky';
+import { HTTPError, TimeoutError } from 'ky';
 import { useContext } from 'react';
 import { Route, Routes } from 'react-router-dom';
 
 import Callback from '@ac/Callback';
 import PageContext from '@ac/Providers/PageContextProvider/PageContext';
+import ErrorPage from '@ac/components/ErrorPage';
 import GlobalLoading from '@ac/components/GlobalLoading';
 import { socialCallbackRoutePrefix, socialRoutePrefix } from '@ac/constants/routes';
 import Home from '@ac/pages/Home';
@@ -18,6 +19,12 @@ type Props = {
   readonly target: string;
   readonly returnUrl: string;
 };
+
+/** The user could not be read, and a new sign-in would not help: that is only for a bad token. */
+const isReadFailure = (error?: Error) =>
+  (error instanceof HTTPError && error.response.status !== 401) ||
+  error instanceof TimeoutError ||
+  error instanceof TypeError;
 
 /**
  * AtomiCloud fork: the whole account center with `ACCOUNT_LINK_ONLY`, in place of `Main` of upstream.
@@ -34,9 +41,10 @@ const AccountLinkMain = ({ target, returnUrl }: Props) => {
   const { isAuthenticated, isLoading } = useLogto();
   const { accountCenterSettings, isLoadingExperience, isLoadingUserInfo, userInfoError } =
     useContext(PageContext);
-  // The server has nothing for this user. Signing in once more would not change that.
+  // The server has nothing for this user
   const isRefused = userInfoError instanceof HTTPError && userInfoError.response.status === 403;
-  const needsUser = isInAct && !isRefused;
+  const hasFailed = isReadFailure(userInfoError);
+  const needsUser = isInAct && !hasFailed;
 
   useAuthRedirect({ isInCallback: !needsUser && !isSilentAuthFailed, isSilentAuthFailed });
 
@@ -61,6 +69,21 @@ const AccountLinkMain = ({ target, returnUrl }: Props) => {
     (isSilentAuthFailed && accountCenterSettings?.enabled)
   ) {
     return <GlobalLoading />;
+  }
+
+  if (isInAct && hasFailed && !isRefused && accountCenterSettings?.enabled) {
+    return (
+      <ErrorPage
+        titleKey="error.something_went_wrong"
+        messageKey="error.unknown"
+        action={{
+          titleKey: 'action.back',
+          onClick: () => {
+            window.location.replace(returnUrl);
+          },
+        }}
+      />
+    );
   }
 
   if (!needsUser || !accountCenterSettings?.enabled) {

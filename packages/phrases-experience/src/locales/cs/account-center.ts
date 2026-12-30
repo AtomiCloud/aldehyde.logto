@@ -169,6 +169,7 @@ const account_center = {
       'Pokud odstraníš {{connector}}, nebude možné se s ním přihlásit, dokud ho znovu nepropojíš.',
   },
   connect: {
+    result_unknown: 'Nevíme, jestli se to podařilo. Vraťte se a podívejte se.',
     title: 'Připojit další způsob přihlášení',
     description: 'Nejprve pošleme kód na {{email}}. Potom vyberete svůj účet {{connector}}.',
     no_email:

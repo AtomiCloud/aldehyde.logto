@@ -173,6 +173,7 @@ const account_center = {
       'Se remover {{connector}}, poderá deixar de conseguir iniciar sessão com esta conta até a adicionar novamente.',
   },
   connect: {
+    result_unknown: 'Não sabemos se funcionou. Volte atrás e verifique.',
     title: 'Ligar outra forma de iniciar sessão',
     description:
       'Primeiro enviamos um código para {{email}}. Depois escolhe a sua conta {{connector}}.',

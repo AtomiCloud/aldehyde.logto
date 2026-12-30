@@ -171,6 +171,7 @@ const account_center = {
       '{{connector}} kaldırılırsa, yeniden ekleyene kadar bu hesapla oturum açamayabilirsiniz.',
   },
   connect: {
+    result_unknown: 'İşe yarayıp yaramadığını bilmiyoruz. Geri dönüp kontrol edin.',
     title: 'Başka bir giriş yöntemi bağla',
     description:
       'Önce {{email}} adresine bir kod göndeririz. Sonra {{connector}} hesabınızı seçersiniz.',

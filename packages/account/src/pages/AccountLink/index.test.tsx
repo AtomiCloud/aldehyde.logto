@@ -1,7 +1,7 @@
 import { useLogto } from '@logto/react';
 import { accountCenterSocialStatePrefix, ConnectorPlatform } from '@logto/schemas';
 import { fireEvent, waitFor } from '@testing-library/react';
-import { HTTPError, type NormalizedOptions } from 'ky';
+import { HTTPError, TimeoutError, type NormalizedOptions } from 'ky';
 import { type ReactNode } from 'react';
 
 import { Main } from '@ac/App';
@@ -159,6 +159,32 @@ describe('the account center with ACCOUNT_LINK_ONLY', () => {
     expect(signIn).not.toHaveBeenCalled();
   });
 
+  it.each<[string, Error]>([
+    ['an error of the server', buildError(500, 'entity.unknown')],
+    ['a network that is away', new TypeError('Failed to fetch')],
+
+    ['no answer in time', new TimeoutError({} as Request)],
+  ])('shows an error and the way back after %s, and does not load for ever', (_, userInfoError) => {
+    const { queryByText, getByRole } = open('/social/google-id', {
+      userInfo: undefined,
+      userInfoError,
+    });
+
+    expect(queryByText('error.something_went_wrong')).not.toBeNull();
+    // It would fail once more after a sign-in, and so on
+    expect(signIn).not.toHaveBeenCalled();
+    fireEvent.click(getByRole('button', { name: 'action.back' }));
+    expect(replace).toHaveBeenCalledWith(returnUrl);
+  });
+
+  it.each<[string, Error]>([
+    ['the server does not take the token', buildError(401, 'auth.unauthorized')],
+    ['there is no token any more', new Error('Session expired')],
+  ])('signs in once more when %s', (_, userInfoError) => {
+    open('/social/google-id', { userInfo: undefined, userInfoError });
+    expect(signIn).toHaveBeenCalledTimes(1);
+  });
+
   it('says it to a user without an email, and shows no button', () => {
     const { queryByText, queryByRole } = open('/social/google-id', {
       userInfo: { ...mockUserInfo, primaryEmail: null, identities: {} },
@@ -263,6 +289,34 @@ describe('the account center with ACCOUNT_LINK_ONLY', () => {
       expect(queryByText('error.invalid_connector_auth')).not.toBeNull();
       expect(verifySocialVerification).not.toHaveBeenCalled();
       expect(replace).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, unknown]>([
+      ['the answer is lost', new TypeError('Failed to fetch')],
+
+      ['the answer takes too long', new TimeoutError({} as Request)],
+      ['the server fails', buildError(500, 'entity.unknown', 'Nothing was changed.')],
+      ['something in between answers', buildError(504, '', '')],
+    ])('does not say that nothing was changed when %s: it may be linked', async (_, error) => {
+      jest.mocked(linkSocialIdentity).mockRejectedValueOnce(error);
+      const { findByText, queryByText, getByRole } = open(`${path}?state=state-1&code=code-1`);
+
+      await findByText('account_center.connect.result_unknown');
+      expect(queryByText('Nothing was changed.')).toBeNull();
+      expect(replace).not.toHaveBeenCalled();
+      fireEvent.click(getByRole('button'));
+      expect(replace).toHaveBeenCalledWith(returnUrl);
+    });
+
+    it('says that nothing was changed when the notice was not accepted', async () => {
+      jest
+        .mocked(linkSocialIdentity)
+        .mockRejectedValueOnce(
+          buildError(503, 'user.account_link_try_again', 'Nothing was changed.')
+        );
+      const { findByText } = open(`${path}?state=state-1&code=code-1`);
+
+      await findByText('Nothing was changed.');
     });
 
     it('shows the words of the server and a way out when the link was refused', async () => {

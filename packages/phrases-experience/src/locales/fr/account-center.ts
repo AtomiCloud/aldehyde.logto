@@ -177,6 +177,7 @@ const account_center = {
       "Si vous supprimez {{connector}}, vous ne pourrez peut-être plus vous connecter avec ce compte avant de l'ajouter à nouveau.",
   },
   connect: {
+    result_unknown: 'Nous ne savons pas si cela a fonctionné. Revenez en arrière et vérifiez.',
     title: 'Associer un autre moyen de connexion',
     description:
       "Nous envoyons d'abord un code à {{email}}. Vous choisissez ensuite votre compte {{connector}}.",

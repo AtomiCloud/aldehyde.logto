@@ -158,6 +158,7 @@ const account_center = {
       '如果你移除 {{connector}}，在重新加入之前，你可能無法再透過它登入。',
   },
   connect: {
+    result_unknown: '我們不確定是否成功。請返回查看。',
     title: '連接其他登入方式',
     description: '我們會先向 {{email}} 發送驗證碼，然後請選擇你的 {{connector}} 帳戶。',
     no_email: '你的帳戶沒有可接收驗證碼的電郵地址。請聯絡客服。',

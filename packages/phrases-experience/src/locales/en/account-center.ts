@@ -170,6 +170,7 @@ const account_center = {
       'If you remove {{connector}}, you may not be able to sign in with it until you add it back again.',
   },
   connect: {
+    result_unknown: "We don't know if it worked. Go back and look.",
     title: 'Connect another sign-in',
     description: 'First we send a code to {{email}}. Then you choose your {{connector}} account.',
     no_email: 'Your account has no email address that we could send a code to. Write to support.',
