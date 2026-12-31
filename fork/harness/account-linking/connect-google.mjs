@@ -52,6 +52,11 @@ const kept = (u) => JSON.stringify({ id: u.id, email: u.primaryEmail, identities
 // The receiver of the events
 const events = async () => api('GET', '/account-link-events');
 const openGate = async () => {
+  if (process.env.PLANT === 'switch-off') {
+    // Nobody is the receiver then. That run must be red further on, at the page itself
+    const { status } = await call('POST', '/account-link-gate/rounds');
+    return check('without the switch nobody opens the gate', status === 403, status);
+  }
   const { round } = await api('POST', '/account-link-gate/rounds');
   return api('PUT', '/account-link-gate', { open: true, round });
 };

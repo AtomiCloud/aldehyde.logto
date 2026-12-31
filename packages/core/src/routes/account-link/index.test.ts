@@ -1,6 +1,7 @@
 /* eslint-disable max-lines -- every request of the attempt against the real user router */
 /* eslint-disable no-await-in-loop -- one request after the other */
 import { TemplateType } from '@logto/connector-kit';
+import { UserScope } from '@logto/core-kit';
 import {
   AccountCenterControlValue,
   ConnectorType,
@@ -464,6 +465,11 @@ describe('the user APIs with ACCOUNT_LINK_ONLY', () => {
 
     it('is not there without the switch, and the APIs are those of upstream', async () => {
       const upstream = createUserRouter();
+      // Of upstream's own page, which asks for more
+      findToken.mockResolvedValueOnce({
+        ...accessToken,
+        scopes: new Set(['openid', UserScope.Identities]),
+      });
       const answer: Answer = await createRequest(upstream)
         .get('/my-account/mfa-settings')
         .set('authorization', 'Bearer token');
