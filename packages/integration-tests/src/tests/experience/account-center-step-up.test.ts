@@ -116,6 +116,9 @@ const recordRequests = (experience: ExpectExperience) => {
 };
 /* eslint-enable @silverhand/fp/no-mutating-methods */
 
+/** The path of a page for a log that everybody can read: no query, no fragment, no ID. */
+const safePath = (href: string) => new URL(href).pathname.replaceAll(/[^/]*[\dA-Z][^/]*/g, ':id');
+
 /** Poll until `condition` holds; throw with `description` when it never does. */
 const waitForCondition = async (condition: () => boolean, description: string | (() => string)) => {
   const deadline = Date.now() + 30_000;
@@ -521,7 +524,7 @@ describe('Account Center OIDC step-up', () => {
         () =>
           new URL(experience.page.url()).searchParams.get('error') ===
           'unmet_authentication_requirements',
-        () => `the OIDC error in the address; the page is at ${experience.page.url()}`
+        () => `the OIDC error in the address; the page is at ${safePath(experience.page.url())}`
       );
       await expect(experience.page).toMatchElement('div', {
         text: 'No verification method available',

@@ -11,6 +11,28 @@ import {
 } from '#src/helpers/connector.js';
 import ExpectExperience from '#src/ui-helpers/expect-experience.js';
 
+/** What each first screen draws and no other one, the sign-in page that they fall back to least of all. */
+const ownWords = Object.freeze({
+  'sign-in': ['div[class$=headline]', 'Sign in to your account'],
+  register: ['div[class$=headline]', 'Create your account'],
+  'single-sign-on': ['div[class$=description]', 'Enter your enterprise email address'],
+  'identifier-sign-in': ['div[class$=description]', 'to sign in.'],
+  'identifier-register': ['div[class$=description]', 'to create a new account.'],
+  'reset-password': ['div[class$=title]', 'Reset password'],
+} as const);
+
+/**
+ * The server sends the browser to the wanted address, and the page decides only then whether it stays
+ * there or falls back to the sign-in page. So the address alone proves nothing: what the page draws does,
+ * and the address after that.
+ */
+const expectToLandOn = async (experience: ExpectExperience, path: keyof typeof ownWords) => {
+  const [selector, text] = ownWords[path];
+  await experience.waitToBeAt(path);
+  await experience.toMatchElement(selector, { text });
+  experience.toBeAt(path);
+};
+
 describe('first screen', () => {
   beforeAll(async () => {
     await clearConnectorsByTypes([ConnectorType.Social, ConnectorType.Email, ConnectorType.Sms]);
@@ -32,7 +54,7 @@ describe('first screen', () => {
       const url = new URL(demoAppUrl);
       url.searchParams.set('first_screen', 'sign_in');
       await experience.page.goto(url.href);
-      await experience.waitToBeAt('sign-in');
+      await expectToLandOn(experience, 'sign-in');
       await experience.page.close();
     });
   });
@@ -43,7 +65,7 @@ describe('first screen', () => {
       const url = new URL(demoAppUrl);
       url.searchParams.set('first_screen', 'register');
       await experience.page.goto(url.href);
-      await experience.waitToBeAt('register');
+      await expectToLandOn(experience, 'register');
       await experience.page.close();
     });
   });
@@ -57,7 +79,7 @@ describe('first screen', () => {
       const url = new URL(demoAppUrl);
       url.searchParams.set('first_screen', 'single_sign_on');
       await experience.page.goto(url.href);
-      await experience.waitToBeAt('single-sign-on');
+      await expectToLandOn(experience, 'single-sign-on');
       await experience.page.close();
     });
 
@@ -122,7 +144,7 @@ describe('first screen', () => {
 
     it('should render all identifiers', async () => {
       await experience.page.goto(url.href);
-      await experience.waitToBeAt('identifier-sign-in');
+      await expectToLandOn(experience, 'identifier-sign-in');
       await experience.toMatchElement('label', { text: 'Username / Email / Phone number' });
     });
 
@@ -132,14 +154,14 @@ describe('first screen', () => {
         [SignInIdentifier.Username, SignInIdentifier.Email].join(' ')
       );
       await experience.page.goto(url.href);
-      await experience.waitToBeAt('identifier-sign-in');
+      await expectToLandOn(experience, 'identifier-sign-in');
       await experience.toMatchElement('label', { text: 'Username / Email' });
     });
 
     it('should render only Email identifier', async () => {
       url.searchParams.set('identifier', SignInIdentifier.Email);
       await experience.page.goto(url.href);
-      await experience.waitToBeAt('identifier-sign-in');
+      await expectToLandOn(experience, 'identifier-sign-in');
       await experience.toMatchElement('label', { text: 'Email' });
     });
 
@@ -149,7 +171,7 @@ describe('first screen', () => {
         [SignInIdentifier.Email, SignInIdentifier.Phone].join(' ')
       );
       await experience.page.goto(url.href);
-      await experience.waitToBeAt('identifier-sign-in');
+      await expectToLandOn(experience, 'identifier-sign-in');
       await experience.toMatchElement('label', { text: 'Email / Phone number' });
     });
 
@@ -198,14 +220,14 @@ describe('first screen', () => {
 
     it('should render all identifiers', async () => {
       await experience.page.goto(url.href);
-      await experience.waitToBeAt('identifier-register');
+      await expectToLandOn(experience, 'identifier-register');
       await experience.toMatchElement('label', { text: 'Email / Phone number' });
     });
 
     it('should render filtered identifier Email', async () => {
       url.searchParams.set('identifier', SignInIdentifier.Email);
       await experience.page.goto(url.href);
-      await experience.waitToBeAt('identifier-register');
+      await expectToLandOn(experience, 'identifier-register');
       await experience.toMatchElement('label', { text: 'Email' });
     });
 
@@ -260,7 +282,7 @@ describe('first screen', () => {
 
     it('should be landed on reset password page directly and render all identifiers', async () => {
       await experience.page.goto(url.href);
-      await experience.waitToBeAt('reset-password');
+      await expectToLandOn(experience, 'reset-password');
       await experience.toMatchElement('label', { text: 'Email / Phone number' });
     });
 
@@ -291,7 +313,7 @@ describe('first screen', () => {
       url.searchParams.delete('identifier');
       url.searchParams.set('identifier', value);
       await experience.page.goto(url.href);
-      await experience.waitToBeAt('reset-password');
+      await expectToLandOn(experience, 'reset-password');
       await experience.toMatchElement('label', { text: label });
     });
   });

@@ -131,13 +131,28 @@ describe('webhooks', () => {
       timeout: 3000,
     });
 
-    // The page still scrolls to the notification, so a click at a place on the screen could miss
     const gotIt = await expect(page).toMatchElement('div[class*=inlineNotification] button', {
       text: 'Got it',
     });
-    await gotIt.evaluate((button) => {
-      (button as HTMLButtonElement).click();
+    // The page scrolls smoothly to the notification, a moment after it is drawn. A click goes to a place
+    // on the screen, so it would miss a button that still moves: wait until it stands still.
+    await gotIt.evaluate(async (button) => {
+      const isStill = async (since: number, top: number): Promise<void> => {
+        await new Promise((resolve) => {
+          requestAnimationFrame(resolve);
+        });
+        const now = button.getBoundingClientRect().top;
+
+        if (now !== top) {
+          return isStill(performance.now(), now);
+        }
+
+        return performance.now() - since > 500 ? undefined : isStill(since, top);
+      };
+
+      await isStill(performance.now(), button.getBoundingClientRect().top);
     });
+    await gotIt.click();
     await page.waitForSelector('div[class*=inlineNotification]', { hidden: true });
   });
 });
