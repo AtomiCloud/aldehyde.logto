@@ -116,8 +116,13 @@ const recordRequests = (experience: ExpectExperience) => {
 };
 /* eslint-enable @silverhand/fp/no-mutating-methods */
 
-/** The path of a page for a log that everybody can read: no query, no fragment, no ID. */
-const safePath = (href: string) => new URL(href).pathname.replaceAll(/[^/]*[\dA-Z][^/]*/g, ':id');
+/** The only places that a message names: the log is public, and any other address could hold an ID. */
+const knownPaths = new Set(['/account', '/account/sessions', '/oidc/auth', '/sign-in', '/step-up']);
+
+const nameOfPlace = (href: string) => {
+  const { pathname } = new URL(href);
+  return knownPaths.has(pathname) ? pathname : 'another address';
+};
 
 /** Poll until `condition` holds; throw with `description` when it never does. */
 const waitForCondition = async (condition: () => boolean, description: string | (() => string)) => {
@@ -524,7 +529,7 @@ describe('Account Center OIDC step-up', () => {
         () =>
           new URL(experience.page.url()).searchParams.get('error') ===
           'unmet_authentication_requirements',
-        () => `the OIDC error in the address; the page is at ${safePath(experience.page.url())}`
+        () => `the OIDC error in the address; the page is at ${nameOfPlace(experience.page.url())}`
       );
       await expect(experience.page).toMatchElement('div', {
         text: 'No verification method available',
