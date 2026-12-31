@@ -20,6 +20,7 @@ everything while the variable is set, and the rule for a sign-in below holds the
 |---|---|
 | `ACCOUNT_LINK_ONLY` | `google`, or empty |
 | `ACCOUNT_LINK_APPLICATION_ID` | the one application that hands a user over |
+| `ACCOUNT_LINK_RECEIVER_ID` | the one machine application that stores the links and opens the gate |
 | `ACCOUNT_LINK_RETURN_URL` | where the page goes at the end, and after a sign-out, https |
 
 A wrong or missing value stops the start.
@@ -29,7 +30,9 @@ A wrong or missing value stops the start.
 - **The hand-over**: the application calls `POST /api/my-account/link-launches` with `{"purpose":"google"}`
   and the token of its own session, and sends the browser to `/account/social/google#launch=<value>`. The
   value is good once and for 2 minutes. The page takes it out of its address and hands it in for a grant,
-  which every other request carries for 10 minutes: of this user, in this session. So the page shows and
+  which every other request carries for 10 minutes: of this user, in this session. Every try to hand
+  a value in ends the grants that the session had before, also a try that is refused. The tokens and
+  the user info of the page hold the ID of the user and nothing else, whatever it asks for. So the page shows and
   changes only the account of the application, whoever is signed in here, and its own tokens and every
   refusal tell nothing of an account
   ([`account-link-launches.ts`](../packages/core/src/queries/account-link-launches.ts)).
@@ -40,12 +43,14 @@ A wrong or missing value stops the start.
   opens it: `POST /api/account-link-gate/rounds` gives the number of a round, then it reads and settles all
   events, then `PUT /api/account-link-gate {"open":true,"round":n}` opens until 10 minutes after the START
   of that round. A later round, a close or 10 minutes make a number worthless (409). `{"open":false}`
-  closes at once and counts always. So links stop by themselves when nobody stores them
+  closes at once and counts always. So links stop by themselves when nobody stores them. Only the
+  machine application `ACCOUNT_LINK_RECEIVER_ID` can write the gate, with the permission `all`
   ([`account-link-gates.ts`](../packages/core/src/queries/account-link-gates.ts)).
 - **The events**: `GET /api/account-link-events?after=<committedAt>,<eventId>&limit=` has the links that were
   written, oldest first, with the address that got the code. `POST …/:eventId/acknowledgement` removes the
-  address now and the row 30 days later; without it the row stays. The four routes are there without the
-  variable too, and only for the tenant `default`. The service calls nobody.
+  address now and the row 30 days later; without it the row stays. These two routes are there without the
+  variable too, and only for the tenant `default`. The service calls nobody. A link that is not
+  acknowledged stops the database change of this version, both ways.
 - **The words** are in the language of `ui_locales`, also after the page's own sign-in, and the page
   picks them by the code of an error: the server knows no language that only has custom phrases.
 - **A sign-in** adds Google to an existing account only when the address that Google checked is the

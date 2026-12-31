@@ -121,7 +121,7 @@ export const createRouters = (
   customProfileFieldsRoutes(managementRouter, tenant);
   secretsRoutes(managementRouter, tenant);
   cimdRoutes(managementRouter, tenant);
-  accountLinkManagementRoutes(managementRouter, tenant);
+  accountLinkManagementRoutes(managementRouter, tenant, accountLink);
 
   // General anonymous router for publicly accessible APIs
   const anonymousRouter: AnonymousRouter = new Router();

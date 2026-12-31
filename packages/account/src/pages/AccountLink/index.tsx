@@ -4,17 +4,14 @@
  * in the URL is never used. The server holds every rule of this again.
  */
 import Button from '@experience/shared/components/Button';
-import {
-  accountCenterSocialStatePrefix,
-  type ExperienceSocialConnector,
-  type UserProfileResponse,
-} from '@logto/schemas';
+import { accountCenterSocialStatePrefix, type ExperienceSocialConnector } from '@logto/schemas';
 import { useCallback, useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
 
 import LoadingContext from '@ac/Providers/LoadingContextProvider/LoadingContext';
 import PageContext from '@ac/Providers/PageContextProvider/PageContext';
+import { type HandedOverUser } from '@ac/apis/account-link';
 import { createSocialVerification } from '@ac/apis/social';
 import { sendEmailVerificationCode, verifyEmailVerificationCode } from '@ac/apis/verification';
 import ErrorPage from '@ac/components/ErrorPage';
@@ -32,7 +29,7 @@ import useErrorWords from './use-error-words';
 type Props = {
   readonly target: string;
   readonly returnUrl: string;
-  readonly userInfo: Partial<UserProfileResponse>;
+  readonly userInfo: HandedOverUser;
 };
 
 type FlowProps = {
@@ -164,22 +161,21 @@ const AccountLink = ({ target, returnUrl, userInfo }: Props) => {
   const connector = experienceSettings?.socialConnectors.find(
     (connector) => connector.id === connectorId && connector.target === target
   );
-  const isConnected = Boolean(userInfo.identities?.[target]);
   const leave = useCallback(() => {
     window.location.replace(returnUrl);
   }, [returnUrl]);
 
   useEffect(() => {
-    if (connector && isConnected) {
+    if (connector && userInfo.isLinked) {
       leave();
     }
-  }, [connector, isConnected, leave]);
+  }, [connector, userInfo.isLinked, leave]);
 
   if (!connector) {
     return <Home />;
   }
 
-  if (isConnected) {
+  if (userInfo.isLinked) {
     return <GlobalLoading />;
   }
 

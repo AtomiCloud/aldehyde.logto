@@ -13,13 +13,12 @@ import renderWithPageContext, {
   mockSignInExperienceSettings,
   mockUserInfo,
 } from '@ac/__mocks__/RenderWithPageContext';
-import { redeemAccountLinkLaunch } from '@ac/apis/account-link';
+import { getHandedOverUser, redeemAccountLinkLaunch } from '@ac/apis/account-link';
 import {
   createSocialVerification,
   linkSocialIdentity,
   verifySocialVerification,
 } from '@ac/apis/social';
-import { getUserInfo } from '@ac/apis/user';
 import { sendEmailVerificationCode, verifyEmailVerificationCode } from '@ac/apis/verification';
 import { handleAccountCenterRoute } from '@ac/utils/account-center-route';
 import { accountLinkGrant, accountLinkLaunch } from '@ac/utils/account-link-launch';
@@ -34,8 +33,10 @@ jest.mock('@logto/react', () => ({
   useLogto: jest.fn(),
   useHandleSignInCallback: jest.fn(() => ({ error: undefined })),
 }));
-jest.mock('@ac/apis/account-link', () => ({ redeemAccountLinkLaunch: jest.fn() }));
-jest.mock('@ac/apis/user', () => ({ getUserInfo: jest.fn() }));
+jest.mock('@ac/apis/account-link', () => ({
+  getHandedOverUser: jest.fn(),
+  redeemAccountLinkLaunch: jest.fn(),
+}));
 jest.mock('@ac/apis/social', () => ({
   createSocialVerification: jest.fn(),
   linkSocialIdentity: jest.fn(),
@@ -51,7 +52,7 @@ const returnUrl = 'https://app.example.test/profile';
 const email = 'somebody@example.test';
 const signIn = jest.fn();
 const signOut = jest.fn();
-const mockUser = { ...mockUserInfo, primaryEmail: email, identities: {} };
+const mockUser = { id: 'user-1', primaryEmail: email, isLinked: false };
 const replace = jest.fn();
 const assign = jest.fn();
 const expiresAt = new Date(Date.now() + 600_000).toISOString();
@@ -150,7 +151,7 @@ describe('the account center with ACCOUNT_LINK_ONLY', () => {
       signInExperience: {},
     });
     accountLinkGrant.set('grant-1');
-    jest.mocked(getUserInfo).mockReset().mockResolvedValue(mockUser);
+    jest.mocked(getHandedOverUser).mockReset().mockResolvedValue(mockUser);
     jest
       .mocked(redeemAccountLinkLaunch)
       .mockReset()
@@ -191,11 +192,11 @@ describe('the account center with ACCOUNT_LINK_ONLY', () => {
   });
 
   it('has nothing for a user whom the server refuses, and does not sign in again and again', async () => {
-    jest.mocked(getUserInfo).mockRejectedValue(buildError(403, 'auth.forbidden'));
+    jest.mocked(getHandedOverUser).mockRejectedValue(buildError(403, 'auth.forbidden'));
     const { findByText } = open('/social/google-id');
 
     await findByText('account_center.home.title');
-    expect(getUserInfo).toHaveBeenCalledTimes(1);
+    expect(getHandedOverUser).toHaveBeenCalledTimes(1);
     expect(signIn).not.toHaveBeenCalled();
   });
 
@@ -208,13 +209,13 @@ describe('the account center with ACCOUNT_LINK_ONLY', () => {
   ])(
     'shows an error and the way back after %s, and does not load for ever',
     async (_, error, words) => {
-      jest.mocked(getUserInfo).mockRejectedValue(error);
+      jest.mocked(getHandedOverUser).mockRejectedValue(error);
       const { findByText, queryByText, getByRole } = open('/social/google-id');
 
       await findByText(`account_center.connect.${words}`);
       expect(queryByText(serverWords)).toBeNull();
       // It would fail once more after a sign-in, and so on
-      expect(getUserInfo).toHaveBeenCalledTimes(1);
+      expect(getHandedOverUser).toHaveBeenCalledTimes(1);
       expect(signIn).not.toHaveBeenCalled();
       fireEvent.click(getByRole('button', { name: 'action.back' }));
       expect(replace).toHaveBeenCalledWith(returnUrl);
@@ -222,7 +223,7 @@ describe('the account center with ACCOUNT_LINK_ONLY', () => {
   );
 
   it('says it to a user without an email, and shows no button', async () => {
-    jest.mocked(getUserInfo).mockResolvedValue({ id: mockUser.id, identities: {} });
+    jest.mocked(getHandedOverUser).mockResolvedValue({ id: mockUser.id, isLinked: false });
     const { findByText, queryByRole } = open('/social/google-id');
 
     await findByText('account_center.connect.no_email');
@@ -230,9 +231,7 @@ describe('the account center with ACCOUNT_LINK_ONLY', () => {
   });
 
   it('leaves at once when the user is connected', async () => {
-    jest
-      .mocked(getUserInfo)
-      .mockResolvedValue({ ...mockUser, identities: { google: { userId: 'x' } } });
+    jest.mocked(getHandedOverUser).mockResolvedValue({ ...mockUser, isLinked: true });
     open('/social/google-id');
     await waitFor(() => {
       expect(replace).toHaveBeenCalledWith(returnUrl);
@@ -312,13 +311,13 @@ describe('the account center with ACCOUNT_LINK_ONLY', () => {
 
       expect(queryByText('account_center.connect.start_again')).not.toBeNull();
       expect(queryByText(/example\.test/)).toBeNull();
-      expect(getUserInfo).not.toHaveBeenCalled();
+      expect(getHandedOverUser).not.toHaveBeenCalled();
       expect(redeemAccountLinkLaunch).not.toHaveBeenCalled();
     });
 
     it('is handed in once, and read only with the grant for it', async () => {
       load('#launch=launch-1');
-      jest.mocked(getUserInfo).mockImplementation(async () => {
+      jest.mocked(getHandedOverUser).mockImplementation(async () => {
         expect(accountLinkGrant.get()).toBe('grant-2');
         return mockUser;
       });
@@ -327,7 +326,7 @@ describe('the account center with ACCOUNT_LINK_ONLY', () => {
       await findByRole('button', { name: 'account_center.code_verification.send' });
       expect(redeemAccountLinkLaunch).toHaveBeenCalledTimes(1);
       expect(redeemAccountLinkLaunch).toHaveBeenCalledWith('token', 'launch-1');
-      expect(getUserInfo).toHaveBeenCalledTimes(1);
+      expect(getHandedOverUser).toHaveBeenCalledTimes(1);
       expect(accountLinkLaunch.has()).toBe(false);
     });
 
@@ -343,7 +342,7 @@ describe('the account center with ACCOUNT_LINK_ONLY', () => {
       await findByText(`account_center.connect.${words}`);
       expect(queryByText(serverWords)).toBeNull();
       expect(queryByRole('button', { name: 'account_center.page.sign_out' })).toBeNull();
-      expect(getUserInfo).not.toHaveBeenCalled();
+      expect(getHandedOverUser).not.toHaveBeenCalled();
       expect(accountLinkGrant.get()).toBeUndefined();
     });
 
@@ -358,7 +357,7 @@ describe('the account center with ACCOUNT_LINK_ONLY', () => {
       // No address of anybody, and no other way
       expect(queryByText(/example\.test/)).toBeNull();
       expect(getAllByRole('button')).toHaveLength(1);
-      expect(getUserInfo).not.toHaveBeenCalled();
+      expect(getHandedOverUser).not.toHaveBeenCalled();
       fireEvent.click(getByRole('button', { name: 'account_center.page.sign_out' }));
       expect(signOut).toHaveBeenCalledWith(returnUrl);
     });

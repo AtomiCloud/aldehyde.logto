@@ -33,7 +33,7 @@ if [[ "${scenario}" == connect-google.mjs ]]; then
   standin_alias=(--network-alias auth.example.test)
 fi
 if [[ "${scenario}" == connect-google.mjs && "${PLANT:-}" != switch-off ]]; then
-  switch=(-e ACCOUNT_LINK_ONLY=google -e ACCOUNT_LINK_APPLICATION_ID=website-app
+  switch=(-e ACCOUNT_LINK_ONLY=google -e ACCOUNT_LINK_APPLICATION_ID=website-app -e "ACCOUNT_LINK_RECEIVER_ID=${m2m_id}"
     -e ACCOUNT_LINK_RETURN_URL=https://site.example.test/profile)
 fi
 

@@ -66,6 +66,8 @@ await api('PATCH', '/sign-in-exp', {
   socialSignInConnectorTargets: ['google'],
   socialSignIn: { automaticAccountLinking: true },
 });
+// Every other application may get everything in its ID token: the account page must not
+await api('PUT', '/configs/id-token', { enabledExtendedClaims: ['custom_data', 'identities', 'sso_identities'] });
 await api('PATCH', '/account-center', { enabled: true, fields: { email: 'ReadOnly', social: 'Edit', profile: 'Edit', password: 'Edit', mfa: 'Edit', session: 'Edit' } });
 
 const browser = await chromium.launch({ args: ['--no-sandbox'] });
@@ -170,6 +172,31 @@ const signInToSite = async (page, act) => {
     }),
   });
   return (await r.json()).access_token;
+};
+/** What the sign-in service tells of whoever is signed in in this browser to a page that asks for everything, as the account page. */
+const askForEverything = async (context) => {
+  const page = await newTab(context);
+  await page.route((url) => url.pathname === '/account' && url.searchParams.has('code'), async (route) => route.fulfill({ body: 'here' }));
+  const verifier = randomBytes(32).toString('base64url');
+  const url = new URL(`${auth}/oidc/auth`);
+  for (const [key, value] of Object.entries({
+    client_id: 'account-center', redirect_uri: `${auth}/account`, response_type: 'code', state: 'state', prompt: 'consent',
+    scope: 'openid offline_access profile email phone identities custom_data',
+    code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256',
+  })) url.searchParams.set(key, value);
+  await page.goto(url.href);
+  await page.waitForURL((there) => there.searchParams.has('code'));
+  const ask = async (parameters) => {
+    const r = await fetch(`${auth}/oidc/token`, { method: 'POST', body: new URLSearchParams({ client_id: 'account-center', ...parameters }) });
+    return r.json();
+  };
+  const first = await ask({ grant_type: 'authorization_code', redirect_uri: `${auth}/account`, code: new URL(page.url()).searchParams.get('code'), code_verifier: verifier });
+  const second = first.refresh_token ? await ask({ grant_type: 'refresh_token', refresh_token: first.refresh_token }) : {};
+  await page.close();
+  return Promise.all([first, second].map(async ({ id_token: idToken = '', access_token: bearer = '' }) => ({
+    idToken: idToken && JSON.parse(Buffer.from(idToken.split('.')[1], 'base64url').toString()),
+    userInfo: await fetch(`${auth}/oidc/me`, { headers: { authorization: `Bearer ${bearer}` } }).then((r) => r.json()),
+  })));
 };
 const byCode = (email) => async (page) => signIn(page, email, async () => page.url().startsWith(callback));
 const launch = async (siteToken) => {
@@ -310,8 +337,11 @@ console.log('3. The gate is closed');
   const tryAgain = /We could not connect it just now\. Nothing was changed\. Try again\./;
 
   await closeGate();
-  await connect(page).catch(() => {});
-  check('before the code: the page says it, and no code goes out', tryAgain.test(await waitForWords(page, /Nothing was changed/)), await words(page));
+  const sent = (await mails()).length;
+  await sendButton(page).waitFor();
+  await sendButton(page).click();
+  const said = await waitForWords(page, /Nothing was changed/);
+  check('before the code: the page says it, and no code goes out', tryAgain.test(said) && (await mails()).length === sent, said);
 
   const none = await call('POST', '/my-account/link-launches', { purpose: 'google' }, siteToken);
   check('the website gets no value: 503', none.status === 503 && none.body.code === 'user.account_link_try_again', none);
@@ -398,8 +428,11 @@ console.log('6b. Without a hand-over, and with one of somebody else');
   const siteOfOne = await signInToSite(one.page, byCode('one@example.test'));
   const two = await newBrowser();
   await signInToSite(two.page, byCode('two@example.test'));
-  const [accountOfOne, accountOfTwo] = [await byEmail('one@example.test'), await byEmail('two@example.test')];
-  const ofSomebody = (text) => ['one@example.test', 'two@example.test', accountOfOne.id].some((detail) => text.includes(detail));
+  const accountOfOne = await byEmail('one@example.test');
+  // This one has connected Google before
+  await api('PUT', `/users/${(await byEmail('two@example.test')).id}/identities/google`, { userId: 'g-of-two', details: { email: 'two.g@example.test' } });
+  const accountOfTwo = await byEmail('two@example.test');
+  const ofSomebody = (text) => ['one@example.test', 'two@example.test', 'g-of-two', 'two.g@example.test', accountOfOne.id].some((detail) => text.includes(detail));
 
   const heard = listen(two.page);
   await two.page.goto(start);
@@ -432,6 +465,13 @@ console.log('6b. Without a hand-over, and with one of somebody else');
     const used = await call('POST', '/my-account/link-launches/redeem', { launch: value }, there.bearer);
     check(`${what}: the value is used up, and says no more`, used.status === 403 && used.body.code === 'user.account_link_start_again', used);
   }
+  const told = await askForEverything(two.context);
+  check(
+    'whoever asks for everything as the page gets the ID of the user and nothing else, also after a refresh',
+    told.length === 2 && told.every(({ idToken, userInfo }) => idToken.sub === accountOfTwo.id && JSON.stringify(userInfo) === JSON.stringify({ sub: accountOfTwo.id })
+      && Object.keys(idToken).every((claim) => ['sub', 'acr', 'amr', 'auth_time', 'at_hash', 'aud', 'exp', 'iat', 'iss', 'nonce', 'sid'].includes(claim))),
+    told,
+  );
   check('nothing changed on both', kept(await user(accountOfOne.id)) === kept(accountOfOne) && kept(await user(accountOfTwo.id)) === kept(accountOfTwo));
 
   await two.page.getByRole('button', { name: 'Sign out' }).click();
@@ -593,8 +633,10 @@ console.log('9. The answer to the link is lost, and then the service stops');
   });
   await again();
   await back(page).waitFor();
+  const readsBefore = reads;
   await wait(4000);
-  check('the user can not be read: an error, not a circle', reads === 1 && /Something went wrong/.test(await words(page)), reads);
+  // A read that failed is tried twice more, and then the page stops
+  check('the user can not be read: an error, not a circle', reads === readsBefore && reads <= 3 && /Something went wrong/.test(await words(page)), { readsBefore, reads });
   await back(page).click();
   check('and the way out', (await arrives(page)) === true, page.url());
   await context.close();

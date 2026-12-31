@@ -199,6 +199,7 @@ describe('postgres Adapter', () => {
         ...env,
         ACCOUNT_LINK_ONLY: 'google',
         ACCOUNT_LINK_APPLICATION_ID: 'website-app',
+        ACCOUNT_LINK_RECEIVER_ID: 'receiver-app',
         ACCOUNT_LINK_RETURN_URL: returnUrl,
       };
       const application = await findAccountCenter();

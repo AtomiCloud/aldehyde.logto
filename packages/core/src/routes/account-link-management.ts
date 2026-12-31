@@ -6,9 +6,10 @@ import {
   buildAccountLinkRoundOverError,
 } from '#src/errors/RequestError/account-link.js';
 import RequestError from '#src/errors/RequestError/index.js';
+import type { WithAuthContext } from '#src/middleware/koa-auth/index.js';
 import koaGuard from '#src/middleware/koa-guard.js';
 import koaManagementApiPermission from '#src/middleware/koa-management-api-permission.js';
-import { isAccountLinkTenant } from '#src/utils/account-link-config.js';
+import { type AccountLinkConfig, isAccountLinkTenant } from '#src/utils/account-link-config.js';
 import assertThat from '#src/utils/assert-that.js';
 
 import type { ManagementApiRouter, RouterInitArgs } from './types.js';
@@ -32,15 +33,30 @@ const buildForbiddenError = () => new RequestError({ code: 'auth.forbidden', sta
 /**
  * AtomiCloud fork: for the receiver of the events of `ACCOUNT_LINK_ONLY`. It reads every link that was
  * written, stores it, acknowledges it, and then opens the gate for a short time (see
- * `queries/account-link-gates.ts`). There without the switch as well: events may still be waiting after
- * it was switched off. Nobody is called from here.
+ * `queries/account-link-gates.ts`). The events are there without the switch as well: some may still be
+ * waiting after it was switched off. The gate is not. Nobody is called from here.
  */
 export default function accountLinkManagementRoutes<T extends ManagementApiRouter>(
-  ...[router, { id: tenantId, queries }]: RouterInitArgs<T>
+  ...[router, { id: tenantId, queries }, accountLink]: [
+    ...RouterInitArgs<T>,
+    accountLink?: AccountLinkConfig,
+  ]
 ) {
   const { accountLinkAttempts, accountLinkGates } = queries;
   // Another tenant has no links, so it has no events and no gate
   const isServed = isAccountLinkTenant(tenantId);
+
+  /**
+   * An open gate says that the receiver has stored every link. So only the receiver itself can say it, by
+   * its own token as a machine: no other machine and no user, whatever they are allowed to do. These
+   * routes declare no permission, so they need `all` as well. Without the configuration nobody can.
+   */
+  const assertReceiver = ({ type, id }: WithAuthContext['auth']) => {
+    assertThat(
+      isServed && accountLink && type === 'app' && id === accountLink.receiverId,
+      buildForbiddenError()
+    );
+  };
 
   router.get(
     '/account-link-events',
@@ -95,10 +111,9 @@ export default function accountLinkManagementRoutes<T extends ManagementApiRoute
 
   router.post(
     '/account-link-gate/rounds',
-    koaManagementApiPermission(ManagementApiScope.UpdateUsers),
     koaGuard({ response: z.object({ round: z.number() }), status: [201, 403] }),
     async (ctx, next) => {
-      assertThat(isServed, buildForbiddenError());
+      assertReceiver(ctx.auth);
 
       ctx.body = { round: await accountLinkGates.beginRound() };
       ctx.status = 201;
@@ -109,7 +124,6 @@ export default function accountLinkManagementRoutes<T extends ManagementApiRoute
 
   router.put(
     '/account-link-gate',
-    koaManagementApiPermission(ManagementApiScope.UpdateUsers),
     koaGuard({
       body: z.union([
         z.object({ open: z.literal(true), round: z.number().int().positive() }),
@@ -120,7 +134,7 @@ export default function accountLinkManagementRoutes<T extends ManagementApiRoute
       status: [200, 400, 403, 409],
     }),
     async (ctx, next) => {
-      assertThat(isServed, buildForbiddenError());
+      assertReceiver(ctx.auth);
       const { body } = ctx.guard;
 
       if (body.open) {

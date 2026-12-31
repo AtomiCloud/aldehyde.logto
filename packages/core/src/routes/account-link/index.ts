@@ -14,7 +14,6 @@
  */
 import { appInsights } from '@logto/app-insights/node';
 import { TemplateType } from '@logto/connector-kit';
-import { UserScope } from '@logto/core-kit';
 import {
   AccountCenterControlValue,
   ConnectorType,
@@ -28,6 +27,7 @@ import {
 } from '@logto/schemas';
 import { generateStandardId } from '@logto/shared';
 import { trySafe } from '@silverhand/essentials';
+import { koaBody } from 'koa-body';
 import { z } from 'zod';
 
 import {
@@ -60,6 +60,10 @@ import type { UserRouter, RouterInitArgs } from '../types.js';
 import { verificationApiPrefix } from '../verification/index.js';
 
 const buildForbiddenError = () => new RequestError({ code: 'auth.forbidden', status: 403 });
+
+const launchGuard = z.object({ launch: z.string().min(1).max(64) });
+/** Not a value that was ever given out, so handing it in is refused like any other wrong one. */
+const noLaunch = { launch: '' };
 
 const emailIdentifierGuard = z.object({
   type: z.literal(SignInIdentifier.Email),
@@ -112,15 +116,11 @@ export default function accountLinkRoutes<T extends UserRouter>(
 
   /** Who asks: the user in a session, through an application of the tenant that may link accounts. */
   const getOwner = async ({ auth, accountCenter }: WithAuthContext & WithAccountCenterContext) => {
-    const { id: userId, sessionUid, scopes, clientId, accountLinkLaunchId: launchId } = auth;
+    const { id: userId, sessionUid, clientId, accountLinkLaunchId: launchId } = auth;
 
     assertThat(
       accountCenter.fields.social === AccountCenterControlValue.Edit,
       'account_center.field_not_editable'
-    );
-    assertThat(
-      scopes.has(UserScope.Identities),
-      new RequestError({ code: 'auth.unauthorized', status: 401 })
     );
     await assertFirstPartyClient(queries, clientId);
     assertThat(sessionUid, buildForbiddenError());
@@ -149,21 +149,24 @@ export default function accountLinkRoutes<T extends UserRouter>(
   router.post(
     `${accountApiPrefix}/link-launches/redeem`,
     koaAccountCenter(queries),
+    // Every try ends the grants that this session had before. So whatever comes is handed in, and the
+    // guard has no word about the body: it would answer before that.
+    koaBody({
+      onError: () => {
+        // The body stays empty
+      },
+    }),
     koaGuard({
-      body: z.object({ launch: z.string().min(1).max(64) }),
       response: z.object({ grant: z.string(), expiresAt: z.string() }),
-      status: [200, 400, 401, 403, 503],
+      status: [200, 401, 403, 503],
     }),
     async (ctx) => {
       const { id: userId, sessionUid } = ctx.auth;
       assertThat(sessionUid, buildForbiddenError());
 
-      const redeemed = await accountLinkLaunches.redeem({
-        userId,
-        sessionUid,
-        target,
-        launch: ctx.guard.body.launch,
-      });
+      const body = launchGuard.safeParse(ctx.request.body);
+      const { launch } = body.success ? body.data : noLaunch;
+      const redeemed = await accountLinkLaunches.redeem({ userId, sessionUid, target, launch });
 
       assertThat(redeemed.result !== 'other_user', buildAccountLinkOtherUserError());
       assertThat(redeemed.result !== 'closed', buildAccountLinkTryAgainError());
@@ -177,8 +180,8 @@ export default function accountLinkRoutes<T extends UserRouter>(
     }
   );
 
-  // The one read of the page, in place of the profile of upstream: no scope of the token decides about
-  // the address, because the page asks for none. It would stand in the ID token before any grant.
+  // The one read of the page, in place of the profile of upstream, and only what the page needs. The
+  // grant decides about it and no scope of the token: the page asks for none, see `oidc/init.ts`.
   router.get(
     accountApiPrefix,
     koaAccountCenter(queries),
@@ -186,20 +189,19 @@ export default function accountLinkRoutes<T extends UserRouter>(
       response: z.object({
         id: z.string(),
         primaryEmail: z.string().optional(),
-        identities: z.record(z.object({ userId: z.string() })),
+        isLinked: z.boolean(),
       }),
       status: [200, 401, 403],
     }),
     async (ctx) => {
       const { userId } = await getOwner(ctx);
       const { primaryEmail, identities } = await users.findUserById(userId);
-      const identity = identities[target];
 
       ctx.set('Cache-Control', 'no-store');
       ctx.body = {
         id: userId,
         ...(primaryEmail && { primaryEmail }),
-        identities: identity ? { [target]: { userId: identity.userId } } : {},
+        isLinked: Boolean(identities[target]),
       };
     }
   );

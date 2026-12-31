@@ -56,13 +56,13 @@
     "/api/account-link-gate/rounds": {
       "post": {
         "summary": "Begin account link round",
-        "description": "Get the number of a new round. From now on no earlier round can open the gate.",
+        "description": "Get the number of a new round. From now on no earlier round can open the gate. Only for the application `ACCOUNT_LINK_RECEIVER_ID`.",
         "responses": {
           "201": {
             "description": "The number of the round."
           },
           "403": {
-            "description": "This tenant has no gate."
+            "description": "This tenant has no gate, or this is not the application that stores the links."
           }
         }
       }
@@ -70,7 +70,7 @@
     "/api/account-link-gate": {
       "put": {
         "summary": "Set account link gate",
-        "description": "Open the gate until 10 minutes after the start of the round, or close it. Closing counts from every round, and uses up every number that was given out.",
+        "description": "Open the gate until 10 minutes after the start of the round, or close it. Closing counts from every round, and uses up every number that was given out. Only for the application `ACCOUNT_LINK_RECEIVER_ID`.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -92,7 +92,7 @@
             "description": "Until when the gate is open, or null."
           },
           "403": {
-            "description": "This tenant has no gate."
+            "description": "This tenant has no gate, or this is not the application that stores the links."
           },
           "409": {
             "description": "The round does not count any more. Nothing was changed."

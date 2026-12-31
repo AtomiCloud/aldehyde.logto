@@ -21,6 +21,8 @@ export type AccountLinkConfig = {
   target: string;
   /** The one application that can hand a user over. */
   applicationId: string;
+  /** The one machine application that stores the links. Only it can open and close the gate. */
+  receiverId: string;
   /** The one address the account page goes to at the end. */
   returnUrl: string;
 };
@@ -40,6 +42,19 @@ const readUrl = (env: Env, name: string) => {
   return url.href;
 };
 
+const readApplicationId = (env: Env, name: string, what: string) => {
+  const id = env[name] ?? '';
+
+  // The account center can not hand a user over to itself, and it stores nothing
+  if (!/^[\w-]{1,21}$/.test(id) || id === accountCenterApplicationId) {
+    throw new Error(
+      `${name} must be the ID of the application that ${what} when ACCOUNT_LINK_ONLY is set.`
+    );
+  }
+
+  return id;
+};
+
 export const readAccountLinkConfig = (env: Env): AccountLinkConfig | undefined => {
   const target = env.ACCOUNT_LINK_ONLY;
 
@@ -51,18 +66,10 @@ export const readAccountLinkConfig = (env: Env): AccountLinkConfig | undefined =
     throw new Error(`ACCOUNT_LINK_ONLY must be empty or "${supportedTarget}".`);
   }
 
-  const applicationId = env.ACCOUNT_LINK_APPLICATION_ID ?? '';
-
-  // The account center can not hand a user over to itself
-  if (!/^[\w-]{1,21}$/.test(applicationId) || applicationId === accountCenterApplicationId) {
-    throw new Error(
-      'ACCOUNT_LINK_APPLICATION_ID must be the ID of the application that starts the link when ACCOUNT_LINK_ONLY is set.'
-    );
-  }
-
   return {
     target,
-    applicationId,
+    applicationId: readApplicationId(env, 'ACCOUNT_LINK_APPLICATION_ID', 'starts the link'),
+    receiverId: readApplicationId(env, 'ACCOUNT_LINK_RECEIVER_ID', 'stores the links'),
     returnUrl: readUrl(env, 'ACCOUNT_LINK_RETURN_URL'),
   };
 };

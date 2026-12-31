@@ -9,6 +9,7 @@ const koaAccountCenterSsr = await pickDefault(import('./koa-account-center-ssr.j
 const accountLink = {
   target: 'google',
   applicationId: 'website-app',
+  receiverId: 'receiver-app',
   returnUrl: 'https://app.example.test/profile',
 };
 

@@ -16,6 +16,7 @@ import {
   logtoAcrValues,
   ExtraParamsKey,
   type Json,
+  accountCenterApplicationId,
 } from '@logto/schemas';
 import { conditional, deduplicateByKey, trySafe } from '@silverhand/essentials';
 import { NotFoundError } from '@silverhand/slonik';
@@ -50,6 +51,7 @@ import {
 } from '#src/oidc/utils.js';
 import type Libraries from '#src/tenants/Libraries.js';
 import type Queries from '#src/tenants/Queries.js';
+import { readAccountLinkConfig } from '#src/utils/account-link-config.js';
 import { i18next } from '#src/utils/i18n.js';
 
 import { type SubscriptionLibrary } from '../libraries/subscription.js';
@@ -128,6 +130,7 @@ export default function initOidc(
     users: { findUserById },
     organizations,
   } = queries;
+  const accountLink = readAccountLinkConfig(process.env);
   const logoutSource = readFileSync('static/html/logout.html', 'utf8');
   const logoutSuccessSource = readFileSync('static/html/post-logout/index.html', 'utf8');
 
@@ -759,6 +762,13 @@ export default function initOidc(
             use === 'id_token' || use === 'userinfo',
             'use should be either `id_token` or `userinfo`'
           );
+
+          // AtomiCloud fork: with `ACCOUNT_LINK_ONLY` the account page gets its tokens before it knows
+          // that this is the user who was handed over. So they tell who it is and nothing else,
+          // whatever was asked for or granted before, also after a refresh.
+          if (accountLink && oidc.client?.clientId === accountCenterApplicationId) {
+            return { sub };
+          }
 
           // Get the ID token config to determine which extended claims are enabled
           const idTokenConfig =

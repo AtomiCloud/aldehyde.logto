@@ -1,7 +1,6 @@
 /* eslint-disable max-lines -- every request of the attempt against the real user router */
 /* eslint-disable no-await-in-loop -- one request after the other */
 import { TemplateType } from '@logto/connector-kit';
-import { UserScope } from '@logto/core-kit';
 import {
   AccountCenterControlValue,
   ConnectorType,
@@ -46,6 +45,7 @@ const { createRouters } = await import('../init.js');
 const config = {
   target: 'google',
   applicationId: 'website-app',
+  receiverId: 'receiver-app',
   returnUrl: 'https://app.example.test/profile',
 };
 const email = 'somebody@example.test';
@@ -109,8 +109,8 @@ const accessToken = {
   accountId: user.id,
   clientId: 'account-center',
   sessionUid: 'session-1',
-  // The page asks for no more, so no token of it tells an address
-  scopes: new Set(['openid', UserScope.Identities]),
+  // The page asks for no more, so no token of it tells anything
+  scopes: new Set(['openid']),
 };
 /** The token of the application's own session. */
 const websiteToken = {
@@ -420,15 +420,17 @@ describe('the user APIs with ACCOUNT_LINK_ONLY', () => {
       expect(answer.body).toEqual({
         id: user.id,
         primaryEmail: email,
-        identities: { google: { userId: 'sub-1' } },
+        isLinked: true,
       });
+      // Not one word of the account at the provider
+      expect(answer.text).not.toMatch(/sub-1|other@|hub/);
       expect(answer.headers['cache-control']).toBe('no-store');
     });
 
     it('tells it without an address and without Google', async () => {
       findUserById.mockResolvedValue({ ...user, primaryEmail: null });
       const { body } = await send('get', '/my-account');
-      expect(body).toEqual({ id: user.id, identities: {} });
+      expect(body).toEqual({ id: user.id, isLinked: false });
     });
 
     it.each(allowed)('answers 403 to the test account: %s', async (line) => {
@@ -539,11 +541,37 @@ describe('the user APIs with ACCOUNT_LINK_ONLY', () => {
       expect(answer.body).not.toHaveProperty('data');
     });
 
-    it('takes no value of another form, and none without a session', async () => {
-      const bodies: JsonObject[] = [{}, { launch: '' }, { launch: 'x'.repeat(65) }];
-      for (const body of bodies) {
-        await expect(redeem(body)).resolves.toMatchObject({ status: 400 });
+    it.each([
+      ['no value', 'application/json', '{}'],
+      ['an empty value', 'application/json', '{"launch":""}'],
+      ['a value that is too long', 'application/json', JSON.stringify({ launch: 'x'.repeat(65) })],
+      ['another type', 'application/json', '{"launch":{"a":1}}'],
+      ['a broken body', 'application/json', '{"launch":'],
+      [
+        'a body that is too large',
+        'application/json',
+        JSON.stringify({ a: 'x'.repeat(2_000_000) }),
+      ],
+      ['a text', 'text/plain', 'launch-value'],
+      ['nothing at all', 'application/json', ''],
+    ])(
+      'hands in %s as well, so that the older grants of the session end',
+      async (_, type, body) => {
+        launches.redeem.mockResolvedValueOnce({ result: 'start_again' });
+        const answer: Answer = await userRequest
+          .post(`${launchPath}/redeem`)
+          .set('authorization', 'Bearer token')
+          .set('content-type', type)
+          .send(body);
+
+        expect({ status: answer.status, body: { code: answer.body.code } }).toEqual(startAgain);
+        expect(launches.redeem.mock.calls).toEqual([
+          [{ userId: user.id, sessionUid: 'session-1', target: 'google', launch: '' }],
+        ]);
       }
+    );
+
+    it('takes no value without a session', async () => {
       findToken.mockResolvedValueOnce({ ...accessToken, sessionUid: undefined });
       await expect(redeem()).resolves.toMatchObject(forbidden);
       expect(launches.redeem).not.toHaveBeenCalled();
@@ -563,11 +591,6 @@ describe('the user APIs with ACCOUNT_LINK_ONLY', () => {
         status: 403,
         body: { code: 'auth.third_party_application_forbidden' },
       });
-    });
-
-    it.each(everyStep)('%s needs the scope of social accounts', async (_, step) => {
-      findToken.mockResolvedValueOnce({ ...accessToken, scopes: new Set(['openid']) });
-      await expect(step()).resolves.toMatchObject({ status: 401 });
     });
 
     it.each(everyStep.slice(1))('%s needs an open attempt', async (_, step) => {

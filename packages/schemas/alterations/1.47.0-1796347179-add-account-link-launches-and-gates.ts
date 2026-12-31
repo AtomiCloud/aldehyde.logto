@@ -5,6 +5,29 @@ import type { AlterationScript } from '../lib/types/alteration.js';
 import { applyTableRls, dropTableRls } from './utils/1704934999-tables.js';
 
 /**
+ * The new tables point to users, so writes to users wait until this is done: it waits for its own locks
+ * for a moment only, and can be run again.
+ *
+ * A link that the receiver has not acknowledged stops it, both ways, and nothing is changed. The version
+ * before keeps no address with a link, and the present email of the user may be another one than the one
+ * that got the code, so nothing could be filled in. On the way back the address would be lost.
+ */
+const waitShortlyAndRefuseOpenLinks = sql`
+  set local lock_timeout = '300ms';
+  lock table account_link_attempts in access exclusive mode;
+  do $$
+  declare
+    waiting bigint;
+  begin
+    select count(*) into waiting from account_link_attempts
+    where committed_at is not null and acknowledged_at is null;
+    if waiting > 0 then
+      raise exception '% account link(s) are not acknowledged yet. Let the receiver store and acknowledge them with the version that wrote them, then run this again. Nothing was changed.', waiting;
+    end if;
+  end $$;
+`;
+
+/**
  * AtomiCloud fork: an account link starts with a hand-over, and only while the gate is open. The
  * receiver reads the links that were written, so the address that got the code stays with the link
  * until the receiver has it.
@@ -13,6 +36,7 @@ import { applyTableRls, dropTableRls } from './utils/1704934999-tables.js';
  */
 const alteration: AlterationScript = {
   up: async (pool) => {
+    await pool.query(waitShortlyAndRefuseOpenLinks);
     await pool.query(sql`
       create table account_link_launches (
         tenant_id varchar(64) not null
@@ -58,8 +82,7 @@ const alteration: AlterationScript = {
     await applyTableRls(pool, 'account_link_launches');
     await applyTableRls(pool, 'account_link_gates');
 
-    // No hand-over started an attempt of before, so nobody can go on with it. A link that the receiver
-    // has not acknowledged stays, with the email of the user: the address of then is not kept.
+    // No hand-over started an attempt of before, so nobody can go on with it
     await pool.query(sql`
       delete from account_link_attempts where committed_at is null;
       alter table account_link_attempts
@@ -67,12 +90,6 @@ const alteration: AlterationScript = {
         add column notice_email varchar(128),
         drop constraint account_link_attempts__committed,
         drop column notice_at;
-      update account_link_attempts
-        set notice_email = coalesce(users.primary_email, '')
-        from users
-        where users.id = account_link_attempts.user_id
-          and account_link_attempts.committed_at is not null
-          and account_link_attempts.acknowledged_at is null;
       alter table account_link_attempts
         add constraint account_link_attempts__committed
           check (committed_at is null or (code_verified_at is not null and social_verified_at is not null and email is null)),
@@ -85,6 +102,7 @@ const alteration: AlterationScript = {
     `);
   },
   down: async (pool) => {
+    await pool.query(waitShortlyAndRefuseOpenLinks);
     await pool.query(sql`
       drop index account_link_attempts__events;
       alter table account_link_attempts

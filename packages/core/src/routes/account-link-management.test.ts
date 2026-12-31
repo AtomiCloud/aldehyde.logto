@@ -1,12 +1,18 @@
+import { ManagementApiScope, PredefinedScope } from '@logto/schemas';
 import { pickDefault } from '@logto/shared/esm';
 import { type Nullable } from '@silverhand/essentials';
+import Koa from 'koa';
+import Router from 'koa-router';
+import request from 'supertest';
 
 import { buildAccountLinkEventUnknownError } from '#src/errors/RequestError/account-link.js';
 import koaErrorHandler from '#src/middleware/koa-error-handler.js';
 import koaI18next from '#src/middleware/koa-i18next.js';
+import { registerManagementApiPolicyEnforcer } from '#src/middleware/koa-management-api-permission.js';
 import { type AccountLinkEvent } from '#src/queries/account-link-attempts.js';
 import { MockTenant } from '#src/test-utils/tenant.js';
-import { createRequester } from '#src/utils/test-utils.js';
+
+import type { ManagementApiRouter } from './types.js';
 
 const { jest } = import.meta;
 
@@ -33,20 +39,41 @@ const gates = {
 };
 const accountLinkManagementRoutes = await pickDefault(import('./account-link-management.js'));
 
-const createRequest = (tenantId: string) => {
+const config = {
+  target: 'google',
+  applicationId: 'website-app',
+  receiverId: 'receiver-app',
+  returnUrl: 'https://app.example.test/profile',
+};
+const all = new Set<string>([PredefinedScope.All]);
+const receiver = { type: 'app' as const, id: config.receiverId, scopes: all };
+
+/** With the check of the permissions that the real router has, for who asks. */
+const createRequest = (
+  tenantId: string,
+  auth: { type: 'app' | 'user'; id: string; scopes: Set<string> } = receiver,
+  accountLink?: typeof config
+) => {
   const tenantContext = new MockTenant(undefined, {
     accountLinkAttempts: attempts,
     accountLinkGates: gates,
   });
   // eslint-disable-next-line @silverhand/fp/no-mutation -- the mock has one fixed ID
   tenantContext.id = tenantId;
-  return createRequester({
-    authedRoutes: accountLinkManagementRoutes,
-    middlewares: [koaI18next(), koaErrorHandler()],
-    tenantContext,
+  const router: ManagementApiRouter = new Router();
+  router.use(async (ctx, next) => {
+    ctx.auth = auth;
+    return next();
   });
+  registerManagementApiPolicyEnforcer(router);
+  accountLinkManagementRoutes(router, tenantContext, accountLink);
+
+  const app = new Koa();
+  app.use(koaI18next()).use(koaErrorHandler());
+  app.use(router.routes()).use(router.allowedMethods());
+  return request(app.callback());
 };
-const requester = createRequest('default');
+const requester = createRequest('default', receiver, config);
 
 afterEach(() => {
   jest.clearAllMocks();
@@ -155,9 +182,52 @@ describe('the gate of ACCOUNT_LINK_ONLY for the same receiver', () => {
   });
 });
 
+describe('who can write the gate', () => {
+  const user = { ...receiver, type: 'user' as const };
+
+  it.each([
+    ['another machine with `all`', { ...receiver, id: 'other-machine' }, config],
+    [
+      'the application that hands the users over',
+      { ...receiver, id: config.applicationId },
+      config,
+    ],
+    ['a user with `all`', { ...user, id: 'user-1' }, config],
+    ['a user with the ID of the receiver', user, config],
+    [
+      'the receiver without `all`',
+      { ...receiver, scopes: new Set<string>([ManagementApiScope.UpdateUsers]) },
+      config,
+    ],
+    ['the receiver, without the configuration', receiver, undefined],
+    ['an ID that is empty, without the configuration', { ...receiver, id: '' }, undefined],
+  ])('not %s', async (_, auth, accountLink) => {
+    const app = createRequest('default', auth, accountLink);
+    const answers = await Promise.all([
+      app.post('/account-link-gate/rounds'),
+      app.put('/account-link-gate').send({ open: true, round: 7 }),
+      app.put('/account-link-gate').send({ open: false }),
+    ]);
+
+    expect(answers.map(({ status }) => status)).toEqual([403, 403, 403]);
+    for (const mock of Object.values(gates)) {
+      expect(mock).not.toHaveBeenCalled();
+    }
+  });
+
+  it('but the events are there without the configuration: some may still be waiting', async () => {
+    const app = createRequest('default', receiver);
+    const [list, acknowledged] = await Promise.all([
+      app.get('/account-link-events'),
+      app.post('/account-link-events/event-1/acknowledgement'),
+    ]);
+    expect([list.status, acknowledged.status]).toEqual([200, 204]);
+  });
+});
+
 describe('the events and the gate in another tenant than `default`', () => {
   it('are not there', async () => {
-    const other = createRequest('other');
+    const other = createRequest('other', receiver, config);
     const answers = await Promise.all([
       other.get('/account-link-events'),
       other.post('/account-link-events/event-1/acknowledgement'),

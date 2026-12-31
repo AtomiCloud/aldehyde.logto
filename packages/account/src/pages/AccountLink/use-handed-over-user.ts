@@ -1,16 +1,19 @@
 import { useLogto } from '@logto/react';
-import { type RequestErrorBody, type UserProfileResponse } from '@logto/schemas';
+import { type RequestErrorBody } from '@logto/schemas';
 import { trySafe } from '@silverhand/essentials';
 import { HTTPError } from 'ky';
 import { useEffect, useRef, useState } from 'react';
 
-import { redeemAccountLinkLaunch } from '@ac/apis/account-link';
-import { getUserInfo } from '@ac/apis/user';
+import {
+  getHandedOverUser,
+  redeemAccountLinkLaunch,
+  type HandedOverUser,
+} from '@ac/apis/account-link';
 import useApi from '@ac/hooks/use-api';
 import { accountLinkGrant, accountLinkLaunch } from '@ac/utils/account-link-launch';
 
-type HandedOverUser = {
-  userInfo?: Partial<UserProfileResponse>;
+type Result = {
+  userInfo?: HandedOverUser;
   /** The code of the server, or an empty one when there is none. Nothing was changed in any case. */
   errorCode?: string;
 };
@@ -26,12 +29,12 @@ const readCode = async (error: unknown) => {
  * AtomiCloud fork: hand the value of the application in, once, and only then read who the user is.
  * Without a value the grant of this tab counts, if there is one.
  */
-const useHandedOverUser = (isReady: boolean): HandedOverUser => {
+const useHandedOverUser = (isReady: boolean): Result => {
   const { isAuthenticated } = useLogto();
-  const [user, setUser] = useState<HandedOverUser>({});
+  const [user, setUser] = useState<Result>({});
   const hasStarted = useRef(false);
   const redeem = useApi(redeemAccountLinkLaunch, { silent: true });
-  const readUser = useApi(getUserInfo, { silent: true });
+  const readUser = useApi(getHandedOverUser, { silent: true });
 
   useEffect(() => {
     if (!isReady || !isAuthenticated || hasStarted.current) {
