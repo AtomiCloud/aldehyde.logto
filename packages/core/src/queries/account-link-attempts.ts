@@ -282,6 +282,8 @@ export class AccountLinkAttemptQueries {
         new RequestError({ code: 'auth.forbidden', status: 403 })
       );
 
+      // The session is held twice on purpose: the living grant above is of this session as well. So no
+      // test turns red without that line here, and it is not left over.
       const attempt = await transaction.maybeOne<ProofIds>(sql`
         select ${fields.codeVerificationId}, ${fields.socialVerificationId}
         from ${table}
