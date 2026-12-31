@@ -131,7 +131,13 @@ describe('webhooks', () => {
       timeout: 3000,
     });
 
-    await expect(page).toClick('div[class*=inlineNotification] button span', { text: 'Got it' });
+    // The page still scrolls to the notification, so a click at a place on the screen could miss
+    const gotIt = await expect(page).toMatchElement('div[class*=inlineNotification] button', {
+      text: 'Got it',
+    });
+    await gotIt.evaluate((button) => {
+      (button as HTMLButtonElement).click();
+    });
     await page.waitForSelector('div[class*=inlineNotification]', { hidden: true });
   });
 });
