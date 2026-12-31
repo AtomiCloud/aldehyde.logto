@@ -25,7 +25,9 @@ const useErrorHandler = () => {
 
           const { code, message } = logtoError;
 
-          const handler = errorHandlers?.[code] ?? errorHandlers?.global;
+          // AtomiCloud fork: as a map, so that a code like `constructor` finds nothing of the object itself
+          const handler =
+            new Map(Object.entries(errorHandlers ?? {})).get(code) ?? errorHandlers?.global;
 
           if (handler) {
             await handler(logtoError);

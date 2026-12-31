@@ -41,6 +41,12 @@ export default function koaAccountCenterSsr<StateT, ContextT extends WithI18nCon
       libraries.signInExperiences.getAccountCenterSsrSignInExperience()
     );
 
+    if (accountLink) {
+      // The page is opened with a secret in its address
+      ctx.set('Referrer-Policy', 'no-referrer');
+      ctx.set('Cache-Control', 'no-store');
+    }
+
     // With `ACCOUNT_LINK_ONLY` the page has to know it, also without its colours
     if (!signInExperience && !accountLink) {
       return;

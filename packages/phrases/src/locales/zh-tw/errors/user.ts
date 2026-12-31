@@ -68,7 +68,9 @@ const user = {
   account_link_expired: '操作逾時或已重新開始。未做任何變更。請重新開始。',
   account_link_try_again: '暫時無法連結。未做任何變更。請再試一次。',
   account_link_event_unknown: '該使用者沒有此帳號連結事件。',
-  account_link_event_state_mismatch: '該帳號連結事件不處於此狀態。',
+  account_link_start_again: '請從頭開始。未做任何變更。',
+  account_link_other_user: '此處登入的是另一個帳號。未做任何變更。',
+  account_link_round_over: '此輪次已失效。',
 };
 
 export default Object.freeze(user);

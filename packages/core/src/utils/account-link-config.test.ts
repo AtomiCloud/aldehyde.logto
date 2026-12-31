@@ -4,8 +4,8 @@ import { isAccountLinkTenant, readAccountLinkConfig } from './account-link-confi
 
 const env = {
   ACCOUNT_LINK_ONLY: 'google',
-  ACCOUNT_LINK_NOTICE_URL: 'http://notice.example.test/account-link',
-  ACCOUNT_LINK_NOTICE_KEY: 'k'.repeat(32),
+  ACCOUNT_LINK_APPLICATION_ID: 'website-app',
+  ACCOUNT_LINK_RECEIVER_ID: 'receiver-app',
   ACCOUNT_LINK_RETURN_URL: 'https://app.example.test/profile',
 };
 
@@ -28,7 +28,8 @@ describe('readAccountLinkConfig', () => {
   it('reads a whole set of values', () => {
     expect(readAccountLinkConfig(env)).toEqual({
       target: 'google',
-      notice: { url: env.ACCOUNT_LINK_NOTICE_URL, key: env.ACCOUNT_LINK_NOTICE_KEY },
+      applicationId: env.ACCOUNT_LINK_APPLICATION_ID,
+      receiverId: env.ACCOUNT_LINK_RECEIVER_ID,
       returnUrl: env.ACCOUNT_LINK_RETURN_URL,
     });
   });
@@ -38,14 +39,18 @@ describe('readAccountLinkConfig', () => {
     ['ACCOUNT_LINK_ONLY', 'Google'],
     ['ACCOUNT_LINK_ONLY', ' google'],
     ['ACCOUNT_LINK_ONLY', ' '],
-    ['ACCOUNT_LINK_NOTICE_URL', undefined],
-    ['ACCOUNT_LINK_NOTICE_URL', '/account-link'],
-    ['ACCOUNT_LINK_NOTICE_URL', 'ftp://notice.example.test'],
-    ['ACCOUNT_LINK_NOTICE_URL', 'http://user:made-up@notice.example.test'],
-    ['ACCOUNT_LINK_NOTICE_KEY', undefined],
-    ['ACCOUNT_LINK_NOTICE_KEY', 'k'.repeat(31)],
+    ['ACCOUNT_LINK_APPLICATION_ID', undefined],
+    ['ACCOUNT_LINK_APPLICATION_ID', ' website-app'],
+    ['ACCOUNT_LINK_APPLICATION_ID', 'w'.repeat(22)],
+    ['ACCOUNT_LINK_APPLICATION_ID', 'account-center'],
+    ['ACCOUNT_LINK_RECEIVER_ID', undefined],
+    ['ACCOUNT_LINK_RECEIVER_ID', ''],
+    ['ACCOUNT_LINK_RECEIVER_ID', 'receiver-app '],
+    ['ACCOUNT_LINK_RECEIVER_ID', 'r'.repeat(22)],
+    ['ACCOUNT_LINK_RECEIVER_ID', 'account-center'],
     ['ACCOUNT_LINK_RETURN_URL', undefined],
     ['ACCOUNT_LINK_RETURN_URL', 'http://app.example.test/profile'],
+    ['ACCOUNT_LINK_RETURN_URL', 'https://user:made-up@app.example.test'],
     ['ACCOUNT_LINK_RETURN_URL', 'data:text/html,nothing'],
   ])('refuses %s = %s, and never shows the value', (name, value) => {
     const read = () => readAccountLinkConfig({ ...env, [name]: value });

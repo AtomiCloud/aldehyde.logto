@@ -10,8 +10,8 @@ is upstream, unmodified, so an upstream merge stays cheap.
 ## Functional patch 8: connect Google, and nothing else, in the account center
 
 With `ACCOUNT_LINK_ONLY=google` the account center does one thing: a user connects a Google account,
-also one with another address. First a code goes to the present email of the account, then the user
-goes to Google. Without the variable nothing changes.
+also one with another address. The application hands its user over, a code goes to the present email
+of the account, then the user goes to Google. Without the variable nothing changes.
 
 Only the tenant `default` can connect an account. The user APIs of every other tenant answer 403 to
 everything while the variable is set, and the rule for a sign-in below holds there too.
@@ -19,24 +19,40 @@ everything while the variable is set, and the rule for a sign-in below holds the
 | Variable | |
 |---|---|
 | `ACCOUNT_LINK_ONLY` | `google`, or empty |
-| `ACCOUNT_LINK_NOTICE_URL` | who is told before a link is written |
-| `ACCOUNT_LINK_NOTICE_KEY` | the key of the signature, at least 32 characters |
-| `ACCOUNT_LINK_RETURN_URL` | where the page goes at the end, https |
+| `ACCOUNT_LINK_APPLICATION_ID` | the one application that hands a user over |
+| `ACCOUNT_LINK_RECEIVER_ID` | the one machine application that stores the links and opens the gate |
+| `ACCOUNT_LINK_RETURN_URL` | where the page goes at the end, and after a sign-out, https |
 
 A wrong or missing value stops the start.
 
-- **Allow-list**: every user API that is not one of the six steps answers 403, also one that a later
+- **Allow-list**: every user API that is not one of the steps answers 403, also one that a later
   version adds ([`koa-account-link-only.ts`](../packages/core/src/middleware/koa-account-link-only.ts)).
+- **The hand-over**: the application calls `POST /api/my-account/link-launches` with `{"purpose":"google"}`
+  and the token of its own session, and sends the browser to `/account/social/google#launch=<value>`. The
+  value is good once and for 2 minutes. The page takes it out of its address and hands it in for a grant,
+  which every other request carries for 10 minutes: of this user, in this session. Every try to hand
+  a value in ends the grants that the session had before, also a try that is refused. The tokens and
+  the user info of the page hold the ID of the user and nothing else, whatever it asks for. So the page shows and
+  changes only the account of the application, whoever is signed in here, and its own tokens and every
+  refusal tell nothing of an account
+  ([`account-link-launches.ts`](../packages/core/src/queries/account-link-launches.ts)).
 - **One attempt, one row**: the code, the answer of Google and the link belong to one attempt of one
   user in one session, for 10 minutes. The link is written in one transaction under the lock of the
   user's row ([`account-link-attempts.ts`](../packages/core/src/queries/account-link-attempts.ts)).
-- **Notice first**: `POST {eventId, userId, way, email}` with `x-timestamp` and `x-signature` (hex
-  HMAC-SHA256 of `<timestamp>.<body>`). Only 200 with `{"accepted":true}` within 3 seconds lets the
-  link be written.
-- **What became of it**: `GET /api/users/:userId/account-link-events/:eventId` answers `committed`,
-  `open`, `over` or `unknown`. 404 `user.user_not_exist` means that the user is gone; it only comes
-  from the tenant `default`, every other one answers `unknown` before it looks. An event that went out in a notice stays until 30 days after its
-  `POST …/acknowledgement`. Both are there without the variable too.
+- **The gate**: a link can only be written while it is open. The one who stores the links
+  opens it: `POST /api/account-link-gate/rounds` gives the number of a round, then it reads and settles all
+  events, then `PUT /api/account-link-gate {"open":true,"round":n}` opens until 10 minutes after the START
+  of that round. A later round, a close or 10 minutes make a number worthless (409). `{"open":false}`
+  closes at once and counts always. So links stop by themselves when nobody stores them. Only the
+  machine application `ACCOUNT_LINK_RECEIVER_ID` can write the gate, with the permission `all`
+  ([`account-link-gates.ts`](../packages/core/src/queries/account-link-gates.ts)).
+- **The events**: `GET /api/account-link-events?after=<committedAt>,<eventId>&limit=` has the links that were
+  written, oldest first, with the address that got the code. `POST …/:eventId/acknowledgement` removes the
+  address now and the row 30 days later; without it the row stays. These two routes are there without the
+  variable too, and only for the tenant `default`. The service calls nobody. A link that is not
+  acknowledged stops the database change of this version, both ways.
+- **The words** are in the language of `ui_locales`, also after the page's own sign-in, and the page
+  picks them by the code of an error: the server knows no language that only has custom phrases.
 - **A sign-in** adds Google to an existing account only when the address that Google checked is the
   email of the account.
 - **One Google account opens one user**: a unique index, which stands without the variable too. Its
@@ -568,8 +584,8 @@ Conflicts, if any, are confined to the files the fork edits: the boot-seed and i
 `LogtoSignature` component and its account-center unit test, the experience loader and button
 components and their unit tests, the SSR middleware (`koa-experience-ssr.ts`), the application details
 page of the Admin Console (`ApplicationDetailsContent/index.tsx`, three lines), the test-account guards,
-`.github/workflows/commitlint.yml` and
-`.scripts/package.sh`.
+`.github/workflows/commitlint.yml`, `.github/workflows/main.yml` (the databases of the account link
+tests) and `.scripts/package.sh`.
 
 Upstream tests stay as upstream wrote them. Change one only where the fork changes that behaviour on
 purpose, and say why in the test.

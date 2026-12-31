@@ -13,12 +13,14 @@ import useApi from '@ac/hooks/use-api';
 import useErrorHandler from '@ac/hooks/use-error-handler';
 import { accountStorage } from '@ac/utils/session-storage';
 
+import useErrorWords from './use-error-words';
+
 type Props = {
   readonly returnUrl: string;
 };
 
 /**
- * The words of the server for a link that it did not write. Undefined when nobody can tell: the
+ * The code of the server for a link that it did not write. Undefined when nobody can tell: the
  * answer is lost, too late, or not a decision of the server. Then the link may be there.
  */
 const readRefusal = async (error: unknown) => {
@@ -26,10 +28,16 @@ const readRefusal = async (error: unknown) => {
     return;
   }
 
-  const body = await trySafe(error.response.json<Partial<RequestErrorBody>>());
-  const isDecision = error.response.status < 500 || body?.code === 'user.account_link_try_again';
+  const body = await trySafe(error.response.json<RequestErrorBody>());
+  // Not only the service answers: something in between can as well, also with a body
+  if (typeof body?.code !== 'string') {
+    return;
+  }
 
-  return isDecision ? body?.message : undefined;
+  const { status } = error.response;
+  const isDecision = status < 500 && status !== 408;
+
+  return isDecision || body.code === 'user.account_link_try_again' ? body.code : undefined;
 };
 
 /** AtomiCloud fork: the way back from the provider, see `./index.tsx`. */
@@ -37,12 +45,15 @@ const AccountLinkCallback = ({ returnUrl }: Props) => {
   const { t } = useTranslation();
   const { connectorId = '' } = useParams<{ connectorId: string }>();
   const [searchParameters] = useSearchParams();
-  const { isLoadingExperience } = useContext(PageContext);
+  const { experienceSettings, isLoadingExperience } = useContext(PageContext);
   const [errorMessage, setErrorMessage] = useState<string>();
   const hasStarted = useRef(false);
   const verifySocial = useApi(verifySocialVerification, { silent: true });
   const linkSocial = useApi(linkSocialIdentity, { silent: true });
   const handleError = useErrorHandler();
+  const { getErrorWords, getErrorHandlers } = useErrorWords(
+    experienceSettings?.socialConnectors.find(({ id }) => id === connectorId)
+  );
 
   const leave = useCallback(() => {
     window.location.replace(returnUrl);
@@ -73,11 +84,7 @@ const AccountLinkCallback = ({ returnUrl }: Props) => {
 
     const showError = async (error: unknown) => {
       setErrorMessage(t('error.unknown'));
-      await handleError(error, {
-        global: ({ message }) => {
-          setErrorMessage(message);
-        },
-      });
+      await handleError(error, getErrorHandlers(setErrorMessage));
     };
 
     const finish = async () => {
@@ -98,8 +105,9 @@ const AccountLinkCallback = ({ returnUrl }: Props) => {
       const [linkError] = await linkSocial(flow.verificationRecordId);
 
       if (linkError) {
+        const refusal = await readRefusal(linkError);
         setErrorMessage(
-          (await readRefusal(linkError)) ?? t('account_center.connect.result_unknown')
+          refusal ? getErrorWords(refusal) : t('account_center.connect.result_unknown')
         );
         return;
       }
@@ -110,6 +118,8 @@ const AccountLinkCallback = ({ returnUrl }: Props) => {
     void finish();
   }, [
     connectorId,
+    getErrorHandlers,
+    getErrorWords,
     handleError,
     isLoadingExperience,
     leave,

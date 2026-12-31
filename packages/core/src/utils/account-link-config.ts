@@ -4,41 +4,55 @@
  * `ACCOUNT_LINK_ONLY` is the target of that provider. Unset or empty means plain upstream Logto. The
  * other values are required with it. A wrong value stops the service at start.
  */
-import { defaultTenantId } from '@logto/schemas';
+import { accountCenterApplicationId, defaultTenantId } from '@logto/schemas';
 import { trySafe } from '@silverhand/essentials';
 
 /**
- * The one tenant where an account can be linked, and whose events the receiver of the notice can ask
- * for. Every other tenant of the instance refuses, whatever is there.
+ * The one tenant where an account can be linked, and whose events and gate the receiver of the events
+ * can reach. Every other tenant of the instance refuses, whatever is there.
  */
 export const isAccountLinkTenant = (tenantId: string) => tenantId === defaultTenantId;
 
 /** Only `google`: the unique index `users__identities_google_user_id` stands for no other target. */
 const supportedTarget = 'google';
-const minimumKeyLength = 32;
 
 export type AccountLinkConfig = {
   /** The connector target that can be connected. */
   target: string;
-  /** Who has to accept the notice before a link is written. */
-  notice: { url: string; key: string };
+  /** The one application that can hand a user over. */
+  applicationId: string;
+  /** The one machine application that stores the links. Only it can open and close the gate. */
+  receiverId: string;
   /** The one address the account page goes to at the end. */
   returnUrl: string;
 };
 
 type Env = Record<string, string | undefined>;
 
-const readUrl = (env: Env, name: string, protocols: readonly string[]) => {
+const readUrl = (env: Env, name: string) => {
   const url = trySafe(() => new URL(env[name] ?? ''));
 
   // The value itself is never in the message
-  if (!url || !protocols.includes(url.protocol) || url.username || url.password || url.hash) {
+  if (!url || url.protocol !== 'https:' || url.username || url.password || url.hash) {
     throw new Error(
-      `${name} must be an absolute ${protocols.join(' or ')} address without a user, a password or a fragment when ACCOUNT_LINK_ONLY is set.`
+      `${name} must be an absolute https: address without a user, a password or a fragment when ACCOUNT_LINK_ONLY is set.`
     );
   }
 
   return url.href;
+};
+
+const readApplicationId = (env: Env, name: string, what: string) => {
+  const id = env[name] ?? '';
+
+  // The account center can not hand a user over to itself, and it stores nothing
+  if (!/^[\w-]{1,21}$/.test(id) || id === accountCenterApplicationId) {
+    throw new Error(
+      `${name} must be the ID of the application that ${what} when ACCOUNT_LINK_ONLY is set.`
+    );
+  }
+
+  return id;
 };
 
 export const readAccountLinkConfig = (env: Env): AccountLinkConfig | undefined => {
@@ -52,17 +66,10 @@ export const readAccountLinkConfig = (env: Env): AccountLinkConfig | undefined =
     throw new Error(`ACCOUNT_LINK_ONLY must be empty or "${supportedTarget}".`);
   }
 
-  const key = env.ACCOUNT_LINK_NOTICE_KEY ?? '';
-
-  if (key.length < minimumKeyLength) {
-    throw new Error(
-      `ACCOUNT_LINK_NOTICE_KEY must have at least ${minimumKeyLength} characters when ACCOUNT_LINK_ONLY is set.`
-    );
-  }
-
   return {
     target,
-    notice: { url: readUrl(env, 'ACCOUNT_LINK_NOTICE_URL', ['http:', 'https:']), key },
-    returnUrl: readUrl(env, 'ACCOUNT_LINK_RETURN_URL', ['https:']),
+    applicationId: readApplicationId(env, 'ACCOUNT_LINK_APPLICATION_ID', 'starts the link'),
+    receiverId: readApplicationId(env, 'ACCOUNT_LINK_RECEIVER_ID', 'stores the links'),
+    returnUrl: readUrl(env, 'ACCOUNT_LINK_RETURN_URL'),
   };
 };

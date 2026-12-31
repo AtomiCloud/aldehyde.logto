@@ -8,7 +8,7 @@ import { Trans, useTranslation } from 'react-i18next';
 
 import LoadingContext from '@ac/Providers/LoadingContextProvider/LoadingContext';
 import useApi from '@ac/hooks/use-api';
-import useErrorHandler from '@ac/hooks/use-error-handler';
+import useErrorHandler, { type ErrorHandlers } from '@ac/hooks/use-error-handler';
 import SecondaryPageLayout from '@ac/layouts/SecondaryPageLayout';
 
 import styles from './index.module.scss';
@@ -28,6 +28,8 @@ type Props = {
   readonly clearErrorMessage?: () => void;
   readonly onResent: (verificationRecordId: string) => void;
   readonly onResendFailed: (errorMessage: string) => void;
+  /** AtomiCloud fork: who has own words for an error of the new code. */
+  readonly resendErrorHandlers?: ErrorHandlers;
   readonly resetSignal: number;
   readonly onSubmit: (code: string) => void;
   readonly onBack: () => void;
@@ -50,6 +52,7 @@ const IdentifierVerifyStep = ({
   clearErrorMessage,
   onResent,
   onResendFailed,
+  resendErrorHandlers,
   resetSignal,
   onSubmit,
   onBack,
@@ -117,7 +120,7 @@ const IdentifierVerifyStep = ({
     const [error, result] = await sendCodeRequest(identifier);
 
     if (error) {
-      await handleError(error);
+      await handleError(error, resendErrorHandlers);
       return;
     }
 
@@ -127,7 +130,16 @@ const IdentifierVerifyStep = ({
     }
 
     onResent(result.verificationRecordId);
-  }, [clearErrorMessage, handleError, identifier, onResendFailed, onResent, sendCodeRequest, t]);
+  }, [
+    clearErrorMessage,
+    handleError,
+    identifier,
+    onResendFailed,
+    onResent,
+    resendErrorHandlers,
+    sendCodeRequest,
+    t,
+  ]);
 
   return (
     <SecondaryPageLayout

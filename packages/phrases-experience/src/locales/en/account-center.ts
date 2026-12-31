@@ -174,6 +174,12 @@ const account_center = {
     title: 'Connect another sign-in',
     description: 'First we send a code to {{email}}. Then you choose your {{connector}} account.',
     no_email: 'Your account has no email address that we could send a code to. Write to support.',
+    refused:
+      "This {{connector}} account can't be connected. Nothing was changed. Write to support.",
+    expired: 'This took too long or was started again. Nothing was changed. Please start again.',
+    try_again: 'We could not connect it just now. Nothing was changed. Try again.',
+    start_again: 'Please start again from your profile. Nothing was changed.',
+    other_user: 'Another account is signed in here. Nothing was changed.',
   },
   password: {
     title: 'Set password',

@@ -11,6 +11,7 @@ import { useParams } from 'react-router-dom';
 
 import LoadingContext from '@ac/Providers/LoadingContextProvider/LoadingContext';
 import PageContext from '@ac/Providers/PageContextProvider/PageContext';
+import { type HandedOverUser } from '@ac/apis/account-link';
 import { createSocialVerification } from '@ac/apis/social';
 import { sendEmailVerificationCode, verifyEmailVerificationCode } from '@ac/apis/verification';
 import ErrorPage from '@ac/components/ErrorPage';
@@ -23,9 +24,12 @@ import Home from '@ac/pages/Home';
 import { accountStorage } from '@ac/utils/session-storage';
 import { getLocalizedConnectorName } from '@ac/utils/social-connector';
 
+import useErrorWords from './use-error-words';
+
 type Props = {
   readonly target: string;
   readonly returnUrl: string;
+  readonly userInfo: HandedOverUser;
 };
 
 type FlowProps = {
@@ -36,7 +40,6 @@ type FlowProps = {
 
 const Flow = ({ connector, email, returnUrl }: FlowProps) => {
   const {
-    t,
     i18n: { language },
   } = useTranslation();
   const { loading } = useContext(LoadingContext);
@@ -48,6 +51,8 @@ const Flow = ({ connector, email, returnUrl }: FlowProps) => {
   const verifyCode = useApi(verifyEmailVerificationCode);
   const createSocial = useApi(createSocialVerification);
   const handleError = useErrorHandler();
+  const { getErrorWords, getErrorHandlers } = useErrorWords(connector);
+  const toastHandlers = getErrorHandlers(setToast);
 
   const goToProvider = async () => {
     const state = `${accountCenterSocialStatePrefix}${crypto.randomUUID().replaceAll('-', '')}`;
@@ -60,7 +65,7 @@ const Flow = ({ connector, email, returnUrl }: FlowProps) => {
     if (!result) {
       // The code is used up, so the way starts again
       setVerificationRecordId(undefined);
-      await handleError(error);
+      await handleError(error, toastHandlers);
       return;
     }
 
@@ -91,7 +96,7 @@ const Flow = ({ connector, email, returnUrl }: FlowProps) => {
             const [error, result] = await sendCode(email);
 
             if (!result) {
-              await handleError(error);
+              await handleError(error, toastHandlers);
               return;
             }
 
@@ -118,6 +123,7 @@ const Flow = ({ connector, email, returnUrl }: FlowProps) => {
       }}
       resetSignal={resetSignal}
       sendCode={sendEmailVerificationCode}
+      resendErrorHandlers={toastHandlers}
       onResent={setVerificationRecordId}
       onResendFailed={setCodeError}
       onInvalidCode={setCodeError}
@@ -130,14 +136,14 @@ const Flow = ({ connector, email, returnUrl }: FlowProps) => {
 
         if (error) {
           await handleError(error, {
-            'user.account_link_expired': ({ message }) => {
+            ...getErrorHandlers((words) => {
+              setCodeError(words);
+              setResetSignal((current) => current + 1);
+            }),
+            'user.account_link_expired': ({ code }) => {
               setVerificationRecordId(undefined);
               setCodeError(undefined);
-              setToast(message);
-            },
-            global: ({ message }) => {
-              setCodeError(message || t('account_center.verification.error_verify_failed'));
-              setResetSignal((current) => current + 1);
+              setToast(getErrorWords(code));
             },
           });
           return;
@@ -149,29 +155,27 @@ const Flow = ({ connector, email, returnUrl }: FlowProps) => {
   );
 };
 
-const AccountLink = ({ target, returnUrl }: Props) => {
+const AccountLink = ({ target, returnUrl, userInfo }: Props) => {
   const { connectorId } = useParams<{ connectorId: string }>();
-  const { experienceSettings, isLoadingUserInfo, userInfo, userInfoError } =
-    useContext(PageContext);
+  const { experienceSettings } = useContext(PageContext);
   const connector = experienceSettings?.socialConnectors.find(
     (connector) => connector.id === connectorId && connector.target === target
   );
-  const isConnected = Boolean(userInfo?.identities?.[target]);
   const leave = useCallback(() => {
     window.location.replace(returnUrl);
   }, [returnUrl]);
 
   useEffect(() => {
-    if (connector && isConnected) {
+    if (connector && userInfo.isLinked) {
       leave();
     }
-  }, [connector, isConnected, leave]);
+  }, [connector, userInfo.isLinked, leave]);
 
   if (!connector) {
     return <Home />;
   }
 
-  if (isLoadingUserInfo || Boolean(userInfoError) || !userInfo || isConnected) {
+  if (userInfo.isLinked) {
     return <GlobalLoading />;
   }
 

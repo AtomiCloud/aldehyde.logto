@@ -1,6 +1,5 @@
 import { useLogto } from '@logto/react';
-import { HTTPError, TimeoutError } from 'ky';
-import { useContext } from 'react';
+import { useContext, useState } from 'react';
 import { Route, Routes } from 'react-router-dom';
 
 import Callback from '@ac/Callback';
@@ -11,24 +10,25 @@ import { socialCallbackRoutePrefix, socialRoutePrefix } from '@ac/constants/rout
 import Home from '@ac/pages/Home';
 import { useAuthRedirect } from '@ac/use-auth-redirect';
 import { accountCenterBasePath } from '@ac/utils/account-center-route';
+import { accountLinkGrant, accountLinkLaunch } from '@ac/utils/account-link-launch';
 
 import AccountLink from '.';
 import AccountLinkCallback from './AccountLinkCallback';
+import useErrorWords from './use-error-words';
+import useHandedOverUser from './use-handed-over-user';
 
 type Props = {
   readonly target: string;
   readonly returnUrl: string;
 };
 
-/** The user could not be read, and a new sign-in would not help: that is only for a bad token. */
-const isReadFailure = (error?: Error) =>
-  (error instanceof HTTPError && error.response.status !== 401) ||
-  error instanceof TimeoutError ||
-  error instanceof TypeError;
+const startAgain = 'user.account_link_start_again';
+const otherUser = 'user.account_link_other_user';
 
 /**
  * AtomiCloud fork: the whole account center with `ACCOUNT_LINK_ONLY`, in place of `Main` of upstream.
- * Only the page of the one act asks for a sign-in. Everything else is "nothing here", to everybody.
+ * Only the page of the one act asks for a sign-in, and only when the application has handed a user
+ * over. Everything else is "nothing here", to everybody.
  */
 const AccountLinkMain = ({ target, returnUrl }: Props) => {
   const { pathname, search } = window.location;
@@ -38,15 +38,24 @@ const AccountLinkMain = ({ target, returnUrl }: Props) => {
   const isSilentAuthFailed = isAccountRoot && parameters.get('error') === 'login_required';
   const isInAct = pathname.startsWith(`${accountCenterBasePath}${socialRoutePrefix}/`);
 
-  const { isAuthenticated, isLoading } = useLogto();
-  const { accountCenterSettings, isLoadingExperience, isLoadingUserInfo, userInfoError } =
-    useContext(PageContext);
-  // The server has nothing for this user
-  const isRefused = userInfoError instanceof HTTPError && userInfoError.response.status === 403;
-  const hasFailed = isReadFailure(userInfoError);
-  const needsUser = isInAct && !hasFailed;
+  const { signOut } = useLogto();
+  const { accountCenterSettings, isLoadingExperience } = useContext(PageContext);
+  const isEnabled = Boolean(accountCenterSettings?.enabled);
+  const { getErrorWords } = useErrorWords();
+  // Without a value or a grant not even a token is asked for: its answer could tell of another user.
+  // Read once, because the value is used up while the user is read.
+  // eslint-disable-next-line react/hook-use-state -- it never changes
+  const [isHandedOver] = useState(
+    () => accountLinkLaunch.has() || accountLinkGrant.get() !== undefined
+  );
+  const { userInfo, errorCode } = useHandedOverUser(
+    isInAct && isHandedOver && !isLoadingExperience && isEnabled
+  );
 
-  useAuthRedirect({ isInCallback: !needsUser && !isSilentAuthFailed, isSilentAuthFailed });
+  useAuthRedirect({
+    isInCallback: !(isInAct && isHandedOver) && !isSilentAuthFailed,
+    isSilentAuthFailed,
+  });
 
   if (pathname.startsWith(`${accountCenterBasePath}${socialCallbackRoutePrefix}/`)) {
     return (
@@ -63,38 +72,50 @@ const AccountLinkMain = ({ target, returnUrl }: Props) => {
     return <Callback />;
   }
 
-  if (
-    isLoadingExperience ||
-    (needsUser && ((!isAuthenticated && isLoading) || isLoadingUserInfo)) ||
-    (isSilentAuthFailed && accountCenterSettings?.enabled)
-  ) {
+  if (isLoadingExperience || (isSilentAuthFailed && isEnabled)) {
     return <GlobalLoading />;
   }
 
-  if (isInAct && hasFailed && !isRefused && accountCenterSettings?.enabled) {
+  // The server has nothing for this user, whoever handed it over
+  if (!isInAct || !isEnabled || errorCode === 'auth.forbidden') {
+    return <Home />;
+  }
+
+  const refusal = isHandedOver ? errorCode : startAgain;
+
+  if (refusal !== undefined) {
     return (
       <ErrorPage
         titleKey="error.something_went_wrong"
-        messageKey="error.unknown"
-        action={{
-          titleKey: 'action.back',
-          onClick: () => {
-            window.location.replace(returnUrl);
-          },
-        }}
+        rawMessage={getErrorWords(refusal)}
+        action={
+          refusal === otherUser
+            ? {
+                titleKey: 'account_center.page.sign_out',
+                onClick: () => {
+                  void signOut(returnUrl);
+                },
+              }
+            : {
+                titleKey: 'action.back',
+                onClick: () => {
+                  window.location.replace(returnUrl);
+                },
+              }
+        }
       />
     );
   }
 
-  if (!needsUser || !accountCenterSettings?.enabled) {
-    return <Home />;
+  if (!userInfo) {
+    return <GlobalLoading />;
   }
 
   return (
     <Routes>
       <Route
         path={`${socialRoutePrefix}/:connectorId`}
-        element={<AccountLink target={target} returnUrl={returnUrl} />}
+        element={<AccountLink target={target} returnUrl={returnUrl} userInfo={userInfo} />}
       />
       <Route path="*" element={<Home />} />
     </Routes>

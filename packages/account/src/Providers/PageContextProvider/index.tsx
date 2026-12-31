@@ -8,6 +8,7 @@ import { getUserInfo } from '@ac/apis/user';
 import useApi from '@ac/hooks/use-api';
 import { changeLanguage, getPreferredLanguage } from '@ac/i18n/utils';
 import { getUiLocales, isAuthCallbackUrl } from '@ac/utils/account-center-route';
+import { getAccountLink } from '@ac/utils/account-link';
 import { getThemeBySystemPreference, subscribeToSystemTheme } from '@ac/utils/theme';
 
 import type { PageContextType } from './PageContext';
@@ -94,7 +95,8 @@ const PageContextProvider = ({ children }: Props) => {
   useEffect(() => {
     // Skip fetching user info on the OIDC callback URL: a step-up keeps the previous token set
     // (`clearTokens: false`) until `handleSignInCallback` replaces it and reloads `/account`.
-    if (!isAuthenticated || isAuthCallbackUrl()) {
+    // AtomiCloud fork: with `ACCOUNT_LINK_ONLY` the page reads the user itself, after the hand-over
+    if (!isAuthenticated || isAuthCallbackUrl() || getAccountLink()) {
       setUserInfo(undefined);
       setUserInfoError(undefined);
       setIsLoadingUserInfo(false);

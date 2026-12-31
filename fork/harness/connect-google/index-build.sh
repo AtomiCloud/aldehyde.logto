@@ -11,7 +11,14 @@ command -v pnpm >/dev/null || exec nix --extra-experimental-features "nix-comman
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 container="aldehyde-index-build-$$"
 work="$(mktemp -d)"
-trap 'docker rm -fv "${container}" >/dev/null 2>&1 || true; rm -rf "${work}"' EXIT
+# A later change of the same version is not ours here: it could not run twice, as this script does with the index
+readonly later="packages/schemas/alterations-js/1.47.0-1796347179-add-account-link-launches-and-gates.js"
+ending() {
+  docker rm -fv "${container}" >/dev/null 2>&1 || true
+  if [[ -e "${work}/later.js" ]]; then mv "${work}/later.js" "${root}/${later}"; fi
+  rm -rf "${work}"
+}
+trap ending EXIT
 cd "${root}"
 
 if [[ "${1:-}" != "--built" ]]; then
@@ -24,6 +31,8 @@ port="$(docker inspect --format '{{ (index (index .NetworkSettings.Ports "5432/t
 db="postgresql://postgres:postgres@127.0.0.1:${port}/logto"
 for _ in $(seq 1 90); do docker exec "${container}" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1 && break; sleep 1; done
 DB_URL="${db}" pnpm cli db seed --dapc >/dev/null
+DB_URL="${db}" pnpm cli db alteration rollback-to-timestamp 1796347178 >/dev/null
+mv "${later}" "${work}/later.js"
 
 readonly index="users__identities_google_user_id"
 readonly script="packages/schemas/alterations-js/1.47.0-1796347178-add-users-google-identity-unique-index.js"

@@ -27,6 +27,7 @@ import {
 
 import { accountCenterBasePath } from './account-center-internal-route';
 import { getAccountLink } from './account-link';
+import { takeAccountLinkLaunch } from './account-link-launch';
 import { sessionStorage } from './session-storage';
 
 export {
@@ -181,6 +182,16 @@ const handleUiLocalesParameter = () => {
     return;
   }
 
+  // AtomiCloud fork: with `ACCOUNT_LINK_ONLY` the language stays when the page comes back from its own
+  // sign-in, which has the route to restore and no parameter. Without it the browser would decide.
+  if (
+    getAccountLink() &&
+    window.location.pathname === accountCenterBasePath &&
+    sessionStorage.getRouteRestore()
+  ) {
+    return;
+  }
+
   clearUiLocales();
 };
 
@@ -188,7 +199,8 @@ const handleLoginHintParameter = () => {
   const parameters = new URLSearchParams(window.location.search);
   const loginHint = parameters.get(loginHintParameter);
 
-  if (loginHint) {
+  // AtomiCloud fork: with `ACCOUNT_LINK_ONLY` nobody is suggested, the user is the one handed over
+  if (loginHint && !getAccountLink()) {
     setLoginHint(loginHint);
     return;
   }
@@ -200,6 +212,9 @@ const handleLoginHintParameter = () => {
  * Handle Account Center route restoration for sign in redirect.
  */
 export const handleAccountCenterRoute = () => {
+  // AtomiCloud fork: before anything else, see there
+  takeAccountLinkLaunch();
+
   // Parse and store redirect URL first (before any OAuth redirects)
   handleRedirectParameter();
 

@@ -64,6 +64,8 @@ const allOnlyGetAllowlist = new Set<string>();
  */
 const allowedDomainsByFirstSegment: Readonly<Record<string, readonly string[]>> = Object.freeze({
   users: ['users'],
+  'account-link-events': ['users'],
+  'account-link-gate': [],
   organizations: ['organizations'],
   'organization-invitations': ['organizations'],
   'organization-roles': ['organization_roles'],

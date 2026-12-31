@@ -181,6 +181,13 @@ const account_center = {
       'Primero enviamos un código a {{email}}. Después eliges tu cuenta de {{connector}}.',
     no_email:
       'Tu cuenta no tiene un correo electrónico al que enviar un código. Escribe a soporte.',
+    refused:
+      'No se puede conectar esta cuenta de {{connector}}. No se ha cambiado nada. Escribe a soporte.',
+    expired:
+      'Ha tardado demasiado o se ha iniciado de nuevo. No se ha cambiado nada. Empieza de nuevo.',
+    try_again: 'No hemos podido conectarla ahora. No se ha cambiado nada. Inténtalo de nuevo.',
+    start_again: 'Vuelve a empezar desde tu perfil. No se cambió nada.',
+    other_user: 'Aquí hay otra cuenta con la sesión iniciada. No se cambió nada.',
   },
   password: {
     title: 'Establecer contraseña',

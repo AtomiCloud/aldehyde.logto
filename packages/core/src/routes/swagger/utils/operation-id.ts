@@ -101,6 +101,8 @@ export const customRoutes: Readonly<RouteDictionary> = Object.freeze({
   'delete /custom-profile-fields/:name': 'DeleteCustomProfileFieldByName',
   'post /custom-profile-fields/batch': 'CreateCustomProfileFieldsBatch',
   'post /custom-profile-fields/properties/sie-order': 'UpdateCustomProfileFieldsSieOrder',
+  // Account links
+  'post /account-link-gate/rounds': 'BeginAccountLinkRound',
   // Domains
   'post /domains/cleanup': 'CleanupDomains',
   // ID token config

@@ -78,7 +78,9 @@ const user = {
     '시간이 너무 오래 걸렸거나 다시 시작되었습니다. 변경된 내용은 없습니다. 처음부터 다시 시작하세요.',
   account_link_try_again: '지금은 연결할 수 없습니다. 변경된 내용은 없습니다. 다시 시도하세요.',
   account_link_event_unknown: '이 사용자에게 해당 계정 연결 이벤트가 없습니다.',
-  account_link_event_state_mismatch: '계정 연결 이벤트가 이 상태가 아닙니다.',
+  account_link_start_again: '처음부터 다시 시작하세요. 변경된 내용은 없습니다.',
+  account_link_other_user: '여기에는 다른 계정이 로그인되어 있습니다. 변경된 내용은 없습니다.',
+  account_link_round_over: '이 회차는 더 이상 유효하지 않습니다.',
 };
 
 export default Object.freeze(user);

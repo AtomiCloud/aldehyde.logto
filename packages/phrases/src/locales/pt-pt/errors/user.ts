@@ -83,7 +83,9 @@ const user = {
     'Demorou demasiado ou foi iniciado de novo. Nada foi alterado. Comece de novo.',
   account_link_try_again: 'Não foi possível ligar agora. Nada foi alterado. Tente novamente.',
   account_link_event_unknown: 'Não existe esse evento de ligação de conta para este utilizador.',
-  account_link_event_state_mismatch: 'O evento de ligação de conta não está neste estado.',
+  account_link_start_again: 'Comece de novo desde o início. Nada foi alterado.',
+  account_link_other_user: 'Outra conta tem sessão iniciada aqui. Nada foi alterado.',
+  account_link_round_over: 'Esta ronda já não conta.',
 };
 
 export default Object.freeze(user);

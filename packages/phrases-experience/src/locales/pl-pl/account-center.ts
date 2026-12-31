@@ -176,6 +176,13 @@ const account_center = {
       'Najpierw wyślemy kod na adres {{email}}. Potem wybierzesz swoje konto {{connector}}.',
     no_email:
       'Twoje konto nie ma adresu e-mail, na który można wysłać kod. Napisz do pomocy technicznej.',
+    refused:
+      'Nie można połączyć tego konta {{connector}}. Nic nie zostało zmienione. Napisz do pomocy technicznej.',
+    expired:
+      'Trwało to zbyt długo lub zaczęto od nowa. Nic nie zostało zmienione. Zacznij od nowa.',
+    try_again: 'Nie udało się teraz połączyć konta. Nic nie zostało zmienione. Spróbuj ponownie.',
+    start_again: 'Zacznij jeszcze raz ze swojego profilu. Nic nie zostało zmienione.',
+    other_user: 'Zalogowane jest tu inne konto. Nic nie zostało zmienione.',
   },
   password: {
     title: 'Ustaw hasło',

@@ -19,7 +19,6 @@ readonly out="${OUT:-${work}/pictures}"
 readonly m2m_id="aldehyde-linking"
 readonly m2m_secret="aldehyde-linking-probe-only"
 readonly scenario="${SCENARIO:-drive.mjs}"
-readonly notice_key="made-up-key-for-the-stand-in-of-this-harness"
 switch=()
 endpoint=http://auth.example.test:3001
 browser_network=(--network "${name}")
@@ -34,8 +33,8 @@ if [[ "${scenario}" == connect-google.mjs ]]; then
   standin_alias=(--network-alias auth.example.test)
 fi
 if [[ "${scenario}" == connect-google.mjs && "${PLANT:-}" != switch-off ]]; then
-  switch=(-e ACCOUNT_LINK_ONLY=google -e ACCOUNT_LINK_NOTICE_URL=http://notice.example.test/account-link
-    -e "ACCOUNT_LINK_NOTICE_KEY=${notice_key}" -e ACCOUNT_LINK_RETURN_URL=https://site.example.test/profile)
+  switch=(-e ACCOUNT_LINK_ONLY=google -e ACCOUNT_LINK_APPLICATION_ID=website-app -e "ACCOUNT_LINK_RECEIVER_ID=${m2m_id}"
+    -e ACCOUNT_LINK_RETURN_URL=https://site.example.test/profile)
 fi
 
 fail() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
@@ -67,13 +66,18 @@ docker run -d --name "${name}-google" --network "${name}" -v "${work}/tls:/tls:r
   --network-alias accounts.google.com --network-alias oauth2.googleapis.com \
   --network-alias openidconnect.googleapis.com --network-alias mail.example.test \
   --network-alias control.example.test --network-alias app.example.test \
-  --network-alias notice.example.test --network-alias site.example.test ${standin_alias[@]+"${standin_alias[@]}"} \
+  --network-alias site.example.test ${standin_alias[@]+"${standin_alias[@]}"} \
   "${name}" node stand-in.mjs >/dev/null
 
 scripts=(--tmpfs /etc/logto/packages/cli/alteration-scripts:uid=10001,gid=10001)
 docker run --rm --network "${name}" --user 10001:10001 "${scripts[@]}" -e "DB_URL=${database_url}" \
   --entrypoint npm "${image}" run cli db seed -- --swe >"${work}/seed.log" 2>&1 \
   || { tail -20 "${work}/seed.log" >&2; fail 'the schema seed failed'; }
+if [[ "${scenario}" == connect-google.mjs ]]; then
+  # The application that hands a user over. Its ID is in the configuration, so it can not be one that the service picks
+  docker exec "${name}-database" psql -qU postgres logto -c "insert into applications (tenant_id, id, name, secret, type, oidc_client_metadata)
+    values ('default', 'website-app', 'Website', 'internal:none', 'SPA', '{\"redirectUris\":[\"https://site.example.test/callback\"],\"postLogoutRedirectUris\":[]}')"
+fi
 docker run -d --name "${name}-core" "${service_network[@]}" \
   --user 10001:10001 "${scripts[@]}" -v "${work}/tls:/tls:ro" \
   -e NODE_ENV=production -e NODE_EXTRA_CA_CERTS=/tls/cert.pem -e "DB_URL=${database_url}" \
@@ -105,11 +109,11 @@ if [[ "${scenario}" == connect-google.mjs ]]; then
   watcher=$!
 fi
 docker run --rm "${browser_network[@]}" --ipc=host -v "${out}:/out" -e "PLANT=${PLANT:-}" \
-  -e "M2M_ID=${m2m_id}" -e "M2M_SECRET=${m2m_secret}" -e "NOTICE_KEY=${notice_key}" "${name}" node "${scenario}" || result=$?
+  -e "M2M_ID=${m2m_id}" -e "M2M_SECRET=${m2m_secret}" "${name}" node "${scenario}" || result=$?
 [[ -z "${watcher:-}" ]] || kill "${watcher}" 2>/dev/null || true
-# no address, no ID of an attempt and no key may be in the log of the service
-if [[ "${scenario}" == connect-google.mjs ]] && docker logs "${name}-core" 2>&1 | grep -F '[account-link]' | grep -qE '@|example|made-up'; then
-  fail 'the log says too much'
+# neither the value of a hand-over nor its grant may be in the log of the service: the scenario writes down all it got
+if [[ -s "${out}/secrets" ]] && docker logs "${name}-core" 2>&1 | grep -qFf "${out}/secrets"; then
+  fail 'the log of the service has a secret'
 fi
 if [[ "${result}" != 0 ]]; then docker logs "${name}-core" 2>&1 | grep -iE 'error|warn' | tail -15 >&2 || true; fi
 exit "${result}"

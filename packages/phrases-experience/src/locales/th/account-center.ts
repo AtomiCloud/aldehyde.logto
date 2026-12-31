@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- Locale catalog mirrors the complete Account Center phrase schema. */
 const account_center = {
   home: {
     title: 'ไม่พบหน้าเว็บ',
@@ -169,6 +170,12 @@ const account_center = {
     title: 'เชื่อมต่อวิธีลงชื่อเข้าใช้อื่น',
     description: 'เราจะส่งรหัสไปที่ {{email}} ก่อน จากนั้นคุณเลือกบัญชี {{connector}} ของคุณ',
     no_email: 'บัญชีของคุณไม่มีที่อยู่อีเมลที่เราจะส่งรหัสไปได้ โปรดติดต่อฝ่ายสนับสนุน',
+    refused:
+      'ไม่สามารถเชื่อมต่อบัญชี {{connector}} นี้ได้ ไม่มีการเปลี่ยนแปลงใด ๆ โปรดติดต่อฝ่ายสนับสนุน',
+    expired: 'ใช้เวลานานเกินไปหรือมีการเริ่มใหม่ ไม่มีการเปลี่ยนแปลงใด ๆ โปรดเริ่มใหม่อีกครั้ง',
+    try_again: 'ยังเชื่อมต่อไม่ได้ในขณะนี้ ไม่มีการเปลี่ยนแปลงใด ๆ โปรดลองอีกครั้ง',
+    start_again: 'โปรดเริ่มใหม่จากโปรไฟล์ของคุณ ไม่มีการเปลี่ยนแปลงใด ๆ',
+    other_user: 'มีบัญชีอื่นลงชื่อเข้าใช้อยู่ที่นี่ ไม่มีการเปลี่ยนแปลงใด ๆ',
   },
   password: {
     title: 'ตั้งรหัสผ่าน',
@@ -294,3 +301,4 @@ const account_center = {
 };
 
 export default Object.freeze(account_center);
+/* eslint-enable max-lines */

@@ -1,11 +1,12 @@
 /* eslint-disable max-lines -- every rule of the attempts against one database */
 /**
  * AtomiCloud fork: the attempts to connect a social account, against a real Postgres and with the
- * database role of a tenant. Runs only when `ACCOUNT_LINK_TEST_DB_URL` points to a seeded database
- * (`fork/harness/connect-google.sh` makes one, and proves that each rule has a red test).
+ * database role of a tenant. Runs only when `ACCOUNT_LINK_ATTEMPT_TEST_DB_URL` points to a seeded
+ * database (`fork/harness/connect-google.sh` makes one, and proves that each rule has a red test).
  */
 import { adminTenantId, defaultTenantId, type Identity, type JsonObject } from '@logto/schemas';
 import { generateStandardId } from '@logto/shared';
+import { type Nullable } from '@silverhand/essentials';
 import {
   createInterceptorsPreset,
   createPool,
@@ -17,6 +18,8 @@ import {
 import RequestError from '#src/errors/RequestError/index.js';
 
 import { AccountLinkAttemptQueries } from './account-link-attempts.js';
+import { AccountLinkGateQueries } from './account-link-gates.js';
+import { AccountLinkLaunchQueries } from './account-link-launches.js';
 import { createUserQueries } from './user.js';
 
 const { jest } = import.meta;
@@ -24,12 +27,13 @@ const { jest } = import.meta;
 // Some of these wait for a lock on purpose
 jest.setTimeout(30_000);
 
-const databaseUrl = process.env.ACCOUNT_LINK_TEST_DB_URL;
+const databaseUrl = process.env.ACCOUNT_LINK_ATTEMPT_TEST_DB_URL;
 const describeWithDatabase = databaseUrl ? describe : describe.skip;
 
 const target = 'google';
 const indexName = 'users__identities_google_user_id';
 const expired = { code: 'user.account_link_expired', status: 403 };
+const startAgain = { code: 'user.account_link_start_again', status: 403 };
 const tryAgain = { code: 'user.account_link_try_again', status: 503 };
 const rounds = Array.from({ length: 25 }, (_, index) => index);
 const pause = async (ms: number) =>
@@ -40,6 +44,9 @@ const readIdentity = ({ social }: { social: JsonObject }): Identity => ({
   userId: String(social.sub),
   details: { id: String(social.sub) },
 });
+
+/** A session belongs to one user. Whoever hands a value in ends the grants of the same session. */
+const sessionOf = (userId: string) => `session of ${userId}`;
 
 const statusOf = (results: Array<PromiseSettledResult<unknown>>) =>
   results
@@ -66,6 +73,8 @@ describeWithDatabase('the attempts to connect a social account (Postgres)', () =
   let admin: DatabasePool;
   let pool: DatabasePool;
   let attempts: AccountLinkAttemptQueries;
+  let gates: AccountLinkGateQueries;
+  let launches: AccountLinkLaunchQueries;
   let users: ReturnType<typeof createUserQueries>;
 
   beforeAll(async () => {
@@ -78,7 +87,9 @@ describeWithDatabase('the attempts to connect a social account (Postgres)', () =
     url.username = role.dbUser;
     url.password = role.dbUserPassword;
     pool = await createPool(url.href, options);
-    attempts = new AccountLinkAttemptQueries(pool, defaultTenantId);
+    attempts = new AccountLinkAttemptQueries(pool);
+    gates = new AccountLinkGateQueries(pool);
+    launches = new AccountLinkLaunchQueries(pool);
     users = createUserQueries(pool, target);
   });
   /* eslint-enable @silverhand/fp/no-let, @silverhand/fp/no-mutation */
@@ -102,12 +113,40 @@ describeWithDatabase('the attempts to connect a social account (Postgres)', () =
   const writeGoogle = async (id: string, userId: string) =>
     users.updateUserById(id, { identities: { google: { userId } } });
 
-  const start = async ({ id: userId, email }: TestUser, sessionUid = 'session') =>
+  beforeEach(async () => {
+    await gates.open(await gates.beginRound());
+  });
+
+  /** The user comes from the application, and the page hands the value in. */
+  const handOver = async (userId: string, sessionUid: string) => {
+    const redeemed = await launches.redeem({
+      userId,
+      sessionUid,
+      target,
+      launch: await launches.create(userId, target),
+    });
+    const launchId =
+      redeemed.result === 'granted' &&
+      (await launches.findIdByGrant(redeemed.grant, { userId, sessionUid }));
+
+    if (!launchId) {
+      throw new Error(`no grant: ${redeemed.result}`);
+    }
+
+    return launchId;
+  };
+
+  const start = async (
+    { id: userId, email }: TestUser,
+    sessionUid = sessionOf(userId),
+    launchId = ''
+  ) =>
     attempts.start({
       id: generateStandardId(),
       userId,
       sessionUid,
       target,
+      launchId: launchId || (await handOver(userId, sessionUid)),
       email,
       codeRecord: { id: generateStandardId(), data: { verified: false } },
     });
@@ -129,10 +168,10 @@ describeWithDatabase('the attempts to connect a social account (Postgres)', () =
       id: socialVerificationId,
       data: { sub },
     });
-    await attempts.setNoticed(attempt.id, socialVerificationId);
 
     return {
       id: attempt.id,
+      launchId: String(attempt.launchId),
       userId: user.id,
       sessionUid: attempt.sessionUid,
       target,
@@ -147,17 +186,22 @@ describeWithDatabase('the attempts to connect a social account (Postgres)', () =
     const { identities } = await users.findUserById(userId);
     return identities.google?.userId;
   };
-  const state = async ({ userId, id }: Pick<Prepared, 'userId' | 'id'>) => {
-    const { state } = await attempts.getState(userId, id);
-    return state;
-  };
+  const state = async ({ id }: Pick<Prepared, 'id'>) =>
+    (await admin.maybeOneFirst<string>(sql`
+      select case
+        when committed_at is not null then 'committed'
+        when email is not null and created_at > clock_timestamp() - interval '10 minutes' then 'open'
+        else 'over'
+      end
+      from account_link_attempts where id = ${id}
+    `)) ?? 'unknown';
   const row = async (id: string) =>
-    admin.maybeOne<{ email: string | undefined; committedAt: number | undefined }>(
+    admin.maybeOne<{ email: Nullable<string>; committedAt: Nullable<number> }>(
       sql`select email, committed_at from account_link_attempts where id = ${id}`
     );
-  const acknowledgedAt = async (id: string) =>
-    admin.oneFirst<number | undefined>(
-      sql`select acknowledged_at from account_link_attempts where id = ${id}`
+  const noticeEmail = async (id: string) =>
+    admin.oneFirst<Nullable<string>>(
+      sql`select notice_email from account_link_attempts where id = ${id}`
     );
   const countProofs = async ({ codeVerificationId, socialVerificationId }: Prepared) =>
     admin.oneFirst<number>(sql`
@@ -208,11 +252,8 @@ describeWithDatabase('the attempts to connect a social account (Postgres)', () =
         email: null,
         committedAt: expect.any(Number) as number,
       });
-      await expect(attempts.getState(user.id, prepared.id)).resolves.toEqual({
-        state: 'committed',
-        committedAt: expect.any(Number) as number,
-      });
-      await expect(attempts.commit(prepared)).rejects.toMatchObject(expired);
+      // The grant is used up with it
+      await expect(attempts.commit(prepared)).rejects.toMatchObject(startAgain);
     });
 
     it('refuses proofs of another session, user, attempt or target', async () => {
@@ -227,6 +268,15 @@ describeWithDatabase('the attempts to connect a social account (Postgres)', () =
       for (const wrong of [
         { sessionUid: 'other session' },
         { userId: other.userId },
+        { launchId: other.launchId },
+        { launchId: sameUserElsewhere.launchId },
+        { launchId: 'never-there' },
+      ]) {
+        await expect(attempts.commit({ ...prepared, ...wrong })).rejects.toMatchObject(startAgain);
+      }
+      for (const wrong of [
+        { sessionUid: 'other session', launchId: sameUserElsewhere.launchId },
+        { userId: other.userId, sessionUid: other.sessionUid, launchId: other.launchId },
         { id: other.id },
         { id: sameUserElsewhere.id },
         { socialVerificationId: other.socialVerificationId },
@@ -257,32 +307,23 @@ describeWithDatabase('the attempts to connect a social account (Postgres)', () =
         data: {},
       });
       await attempts.startSocial(attempt.id, user.id, social);
-      await expect(attempts.setNoticed(attempt.id, social.id)).rejects.toMatchObject(expired);
 
-      const prepared = { ...attempt, socialVerificationId: social.id, readIdentity };
-      await admin.query(
-        sql`update account_link_attempts set notice_at = now() where id = ${attempt.id}`
-      );
+      const prepared = {
+        ...attempt,
+        launchId: String(attempt.launchId),
+        socialVerificationId: social.id,
+        readIdentity,
+      };
       await expect(attempts.commit(prepared)).rejects.toMatchObject(expired);
 
       // The code was checked, Google was not; now the other way round
       await admin.query(sql`
         update account_link_attempts
-        set code_verified_at = null, social_verified_at = now(), notice_at = now()
+        set code_verified_at = null, social_verified_at = now()
         where id = ${attempt.id}
       `);
       await expect(attempts.commit(prepared)).rejects.toMatchObject(expired);
       await expectNothingWritten({ ...prepared, target });
-    });
-
-    it('refuses an attempt whose notice never went out', async () => {
-      const prepared = await prepare(await createUser());
-      await admin.query(
-        sql`update account_link_attempts set notice_at = null where id = ${prepared.id}`
-      );
-
-      await expect(attempts.commit(prepared)).rejects.toMatchObject(expired);
-      await expectNothingWritten(prepared);
     });
 
     it.each(['code', 'social'] as const)('refuses when the %s proof is gone', async (which) => {
@@ -339,9 +380,6 @@ describeWithDatabase('the attempts to connect a social account (Postgres)', () =
       await expect(attempts.commit(prepared)).rejects.toMatchObject(expired);
       await expect(attempts.findOpen(prepared)).resolves.toBeNull();
       await expect(
-        attempts.setNoticed(prepared.id, prepared.socialVerificationId)
-      ).rejects.toMatchObject(expired);
-      await expect(
         attempts.startSocial(prepared.id, prepared.userId, { id: generateStandardId(), data: {} })
       ).rejects.toMatchObject(expired);
       await expectNothingWritten(prepared);
@@ -361,7 +399,9 @@ describeWithDatabase('the attempts to connect a social account (Postgres)', () =
       const user = await createUser();
 
       await expect(start({ ...user, email: 'other@example.test' })).rejects.toMatchObject(expired);
-      await expect(start({ id: 'link-nobody', email: user.email })).rejects.toMatchObject(expired);
+      await expect(
+        start({ id: 'link-nobody', email: user.email }, undefined, 'never-there')
+      ).rejects.toMatchObject(expired);
     });
 
     it('never replaces a Google account that is there', async () => {
@@ -410,21 +450,33 @@ describeWithDatabase('the attempts to connect a social account (Postgres)', () =
       const elsewhere = await prepare(user, undefined, 'other session');
       const present = await start(user);
 
-      await expect(attempts.commit(old)).rejects.toMatchObject(expired);
+      const launchId = String(present.launchId);
+      await expect(attempts.commit(old)).rejects.toMatchObject(startAgain);
+      await expect(attempts.commit({ ...old, launchId })).rejects.toMatchObject(expired);
       await expect(countProofs(old)).resolves.toBe(0);
-      // Its notice went out, so the row stays, and it is over when its time is over
       await expect(row(old.id)).resolves.toEqual({ email: null, committedAt: null });
-      await expect(state(old)).resolves.toBe('open');
-      await makeOlder(old.id, '10 minutes');
-      await expect(state(old)).resolves.toBe('over');
-      await expect(attempts.findOpen(old)).resolves.toMatchObject({ id: present.id });
+      await expect(attempts.findOpen(old)).resolves.toBeNull();
+      await expect(attempts.findOpen({ ...old, launchId })).resolves.toMatchObject({
+        id: present.id,
+      });
       await expect(state(elsewhere)).resolves.toBe('open');
+    });
+
+    it('ends with its hand-over: a new one of the same user and session does not go on with it', async () => {
+      const user = await createUser();
+      const old = await prepare(user);
+      const launchId = await handOver(user.id, old.sessionUid);
+
+      await expect(attempts.findOpen({ ...old, launchId })).resolves.toBeNull();
+      await expect(attempts.commit({ ...old, launchId })).rejects.toMatchObject(expired);
+      await expectNothingWritten(old);
     });
 
     it('has one of two attempts that start at the same moment', async () => {
       for (const _ of rounds) {
         const user = await createUser();
-        await Promise.all([start(user), start(user)]);
+        const launchId = await handOver(user.id, sessionOf(user.id));
+        await Promise.all([start(user, undefined, launchId), start(user, undefined, launchId)]);
         await expect(
           admin.oneFirst(
             sql`select count(*)::int from account_link_attempts where user_id = ${user.id} and email is not null`
@@ -439,10 +491,11 @@ describeWithDatabase('the attempts to connect a social account (Postgres)', () =
 
       await expect(row(prepared.id)).resolves.toBeNull();
       await expect(countProofs(prepared)).resolves.toBe(0);
-      await expect(attempts.getState(prepared.userId, prepared.id)).rejects.toMatchObject({
-        code: 'user.user_not_exist',
-        status: 404,
-      });
+      await expect(
+        admin.maybeOneFirst(
+          sql`select 1 from account_link_launches where id = ${prepared.launchId}`
+        )
+      ).resolves.toBeNull();
     });
 
     it('empties the address of what is over, and waits for nobody', async () => {
@@ -466,39 +519,35 @@ describeWithDatabase('the attempts to connect a social account (Postgres)', () =
     });
 
     it.each(['31 days', '1 year'])(
-      'keeps what the receiver may know until it is acknowledged, also after %s',
+      'never deletes a link that nobody acknowledged, also after %s',
       async (age) => {
         const committed = await prepare(await createUser());
         const over = await prepare(await createUser());
-        const neverNoticed = await start(await createUser());
+        const young = await prepare(await createUser());
         await attempts.commit(committed);
-        await makeOlder(committed.id, age);
-        await makeOlder(over.id, age);
-        await makeOlder(neverNoticed.id, '25 hours');
         await admin.query(sql`
           update account_link_attempts
-          set notice_at = created_at, committed_at = created_at + interval '1 minute'
+          set created_at = clock_timestamp() - ${age}::interval,
+            committed_at = clock_timestamp() - ${age}::interval
           where id = ${committed.id}
         `);
+        await makeOlder(over.id, '25 hours');
+        await makeOlder(young.id, '23 hours');
 
         await attempts.cleanUp();
         await expect(state(committed)).resolves.toBe('committed');
-        await expect(state(over)).resolves.toBe('over');
-        await expect(row(neverNoticed.id)).resolves.toBeNull();
+        await expect(noticeEmail(committed.id)).resolves.toBe(`${committed.userId}@example.test`);
+        await expect(state(over)).resolves.toBe('unknown');
+        await expect(state(young)).resolves.toBe('over');
 
-        await attempts.acknowledge(committed.userId, committed.id, 'committed');
-        await attempts.acknowledge(over.userId, over.id, 'over');
+        await attempts.acknowledge(committed.id);
         await setAcknowledged(committed.id, '29 days');
-        await setAcknowledged(over.id, '29 days');
         await attempts.cleanUp();
         await expect(state(committed)).resolves.toBe('committed');
-        await expect(state(over)).resolves.toBe('over');
 
         await setAcknowledged(committed.id, '31 days');
-        await setAcknowledged(over.id, '31 days');
         await attempts.cleanUp();
         await expect(state(committed)).resolves.toBe('unknown');
-        await expect(state(over)).resolves.toBe('unknown');
         // The link itself does not depend on the row
         await expect(google(committed.userId)).resolves.toBeDefined();
       }
@@ -618,127 +667,8 @@ describeWithDatabase('the attempts to connect a social account (Postgres)', () =
     });
   });
 
-  describe('the answer to the receiver of the notice', () => {
-    it('knows open and over, and says over only of a row that is there', async () => {
-      const prepared = await prepare(await createUser());
-
-      await expect(state(prepared)).resolves.toBe('open');
-      await makeOlder(prepared.id, '10 minutes');
-      await expect(state(prepared)).resolves.toBe('over');
-    });
-
-    it('gives the same answer for an event that never was, of another user or of another tenant', async () => {
-      const user = await createUser();
-      const prepared = await prepare(await createUser());
-      const elsewhere = generateStandardId();
-      const attemptElsewhere = generateStandardId();
-      await admin.query(sql`
-        insert into users (tenant_id, id) values (${adminTenantId}, ${`link-${elsewhere}`})
-      `);
-      await admin.query(sql`
-        insert into account_link_attempts (
-          tenant_id, id, user_id, session_uid, target, code_verification_id, created_at
-        ) values (
-          ${adminTenantId}, ${attemptElsewhere}, ${`link-${elsewhere}`}, 'session', ${target}, 'code',
-          now() - interval '1 hour'
-        )
-      `);
-
-      for (const id of ['never-there', prepared.id, attemptElsewhere]) {
-        await expect(attempts.getState(user.id, id)).resolves.toEqual({ state: 'unknown' });
-        await expect(attempts.acknowledge(user.id, id, 'over')).rejects.toMatchObject({
-          code: 'user.account_link_event_unknown',
-          status: 404,
-        });
-      }
-    });
-
-    it('says in another tenant that it knows no event, never that a user is gone', async () => {
-      const pending = await prepare(await createUser());
-      const gone = await prepare(await createUser());
-      await users.deleteUserById(gone.userId);
-      // Its pool would see every row, and still it does not look
-      const elsewhere = new AccountLinkAttemptQueries(admin, adminTenantId);
-
-      for (const { userId, id } of [pending, gone, { userId: 'nobody', id: 'never-there' }]) {
-        await expect(elsewhere.getState(userId, id)).resolves.toEqual({ state: 'unknown' });
-        await expect(elsewhere.acknowledge(userId, id, 'over')).rejects.toMatchObject({
-          code: 'user.account_link_event_unknown',
-          status: 404,
-        });
-      }
-
-      // Nothing was changed by that, and the right tenant still gives the right answers
-      await expect(acknowledgedAt(pending.id)).resolves.toBeNull();
-      await expect(state(pending)).resolves.toBe('open');
-      await attempts.commit(pending);
-      await expect(state(pending)).resolves.toBe('committed');
-      await expect(attempts.getState(gone.userId, gone.id)).rejects.toMatchObject({
-        code: 'user.user_not_exist',
-        status: 404,
-      });
-    });
-
-    it('is acknowledged only with the state that it has, a second time too', async () => {
-      const mismatch = { code: 'user.account_link_event_state_mismatch', status: 409 };
-      const committed = await prepare(await createUser());
-      const over = await prepare(await createUser());
-
-      for (const wrong of ['committed', 'over'] as const) {
-        await expect(attempts.acknowledge(over.userId, over.id, wrong)).rejects.toMatchObject(
-          mismatch
-        );
-      }
-      await attempts.commit(committed);
-      await makeOlder(over.id, '10 minutes');
-      await expect(
-        attempts.acknowledge(committed.userId, committed.id, 'over')
-      ).rejects.toMatchObject(mismatch);
-      await expect(attempts.acknowledge(over.userId, over.id, 'committed')).rejects.toMatchObject(
-        mismatch
-      );
-      await expect(acknowledgedAt(committed.id)).resolves.toBeNull();
-      await expect(acknowledgedAt(over.id)).resolves.toBeNull();
-
-      // The first answer got lost: the same again, and the first time counts
-      await attempts.acknowledge(committed.userId, committed.id, 'committed');
-      const first = await acknowledgedAt(committed.id);
-      expect(first).not.toBeNull();
-      await attempts.acknowledge(committed.userId, committed.id, 'committed');
-      await expect(acknowledgedAt(committed.id)).resolves.toBe(first);
-      await attempts.acknowledge(over.userId, over.id, 'over');
-      await expect(acknowledgedAt(over.id)).resolves.not.toBeNull();
-    });
-
-    it('never says over while a write is held past the 10 minutes', async () => {
-      const prepared = await prepare(await createUser());
-      await makeOlder(prepared.id, '9 minutes 59 seconds');
-
-      const { write } = await admin.transaction(async (transaction) => {
-        // The write passes its checks and then stands still here
-        await transaction.query(
-          sql`select 1 from verification_records where id = ${prepared.codeVerificationId} for update`
-        );
-        const write = Promise.allSettled([attempts.commit(prepared)]);
-        await untilSomebodyWaits();
-        await pause(1500);
-
-        const asked = Date.now();
-        await expect(state(prepared)).rejects.toMatchObject(tryAgain);
-        await expect(
-          attempts.acknowledge(prepared.userId, prepared.id, 'over')
-        ).rejects.toMatchObject(tryAgain);
-        expect(Date.now() - asked).toBeLessThan(6000);
-
-        // Not awaited in here: it can only end when this transaction has ended
-        return { write };
-      });
-
-      await expect(write).resolves.toMatchObject([{ status: 'fulfilled' }]);
-      await expect(state(prepared)).resolves.toBe('committed');
-    });
-
-    it('never writes after it said over: the time counts when the lock is there', async () => {
+  describe('the time of the write', () => {
+    it('counts when the lock is there, not when the request came', async () => {
       const prepared = await prepare(await createUser());
       await makeOlder(prepared.id, '9 minutes 59 seconds');
 
@@ -748,6 +678,7 @@ describeWithDatabase('the attempts to connect a social account (Postgres)', () =
         await untilSomebodyWaits();
         await pause(1500);
 
+        // Not awaited in here: it can only end when this transaction has ended
         return { write };
       });
 
@@ -760,7 +691,7 @@ describeWithDatabase('the attempts to connect a social account (Postgres)', () =
   describe('two requests of one user at the same moment', () => {
     type Step = (prepared: Prepared, user: TestUser) => Promise<unknown>;
     const steps: Array<[string, Step]> = [
-      ['a new attempt', async (_, user) => start(user)],
+      ['a new attempt', async ({ launchId }, user) => start(user, undefined, launchId)],
       [
         'the checked code',
         async ({ id, userId, codeVerificationId }) =>

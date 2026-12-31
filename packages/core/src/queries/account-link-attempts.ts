@@ -11,8 +11,9 @@
  *   transaction: a write that waited for the lock would still see the time of before.
  *
  * `email` is there as long as the attempt can be committed: the write compares it with the email of
- * the user, so an attempt without it is ended for good. The row itself stays: the receiver of the
- * notice may ask for it as long as it has not acknowledged the answer.
+ * the user, so an attempt without it is ended for good. The write moves it to `notice_email`, for the
+ * receiver of the events, which empties it with its acknowledgement. Without one the row stays as long
+ * as the user does.
  */
 import {
   AccountLinkAttempts,
@@ -21,52 +22,50 @@ import {
   type AccountLinkAttempt,
   type Identity,
   type JsonObject,
-  type User,
 } from '@logto/schemas';
-import { trySafe, type Nullable } from '@silverhand/essentials';
+import { trySafe } from '@silverhand/essentials';
 import { sql, type CommonQueryMethods } from '@silverhand/slonik';
 
 import { buildUpdateWhereWithPool } from '#src/database/update-where.js';
 import {
-  buildAccountLinkEventStateError,
   buildAccountLinkEventUnknownError,
   buildAccountLinkExpiredError,
+  buildAccountLinkStartAgainError,
   buildAccountLinkTryAgainError,
 } from '#src/errors/RequestError/account-link.js';
 import RequestError from '#src/errors/RequestError/index.js';
 import { buildProviderAlreadyLinkedError } from '#src/errors/RequestError/provider-already-linked.js';
-import { isAccountLinkTenant } from '#src/utils/account-link-config.js';
 import assertThat from '#src/utils/assert-that.js';
 import { convertToIdentifiers } from '#src/utils/sql.js';
 
+import { isAccountLinkGateOpen } from './account-link-gates.js';
+import { endGrant, lockAccountLinkUser, lockLivingGrant } from './account-link-launches.js';
+
 const { table, fields } = convertToIdentifiers(AccountLinkAttempts);
-const users = convertToIdentifiers(Users);
 const records = convertToIdentifiers(VerificationRecords);
 
 const lifetime = sql`interval '10 minutes'`;
 const isInTime = sql`${fields.createdAt} > clock_timestamp() - ${lifetime}`;
+const committedAtText = sql`to_char(${fields.committedAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 const isOpen = sql`${fields.committedAt} is null and ${fields.email} is not null and ${isInTime}`;
 
 /** The proof that one step of the attempt made, as it is stored in `verification_records`. */
 type ProofRecord = { id: string; data: JsonObject };
 type ProofIds = Pick<AccountLinkAttempt, 'codeVerificationId' | 'socialVerificationId'>;
-type LockedUser = Pick<User, 'primaryEmail' | 'identities' | 'customData'>;
-type AttemptOwner = Pick<AccountLinkAttempt, 'userId' | 'sessionUid' | 'target'>;
+/** `launchId` is the hand-over whose grant the request carries, see `account-link-launches.ts`. */
+type AttemptOwner = Pick<AccountLinkAttempt, 'userId' | 'sessionUid' | 'target'> & {
+  launchId: string;
+};
 
-type AccountLinkState =
-  | { state: 'committed'; committedAt: number }
-  | { state: 'open' }
-  | { state: 'over' }
-  /** There is no such attempt of this user in this tenant. No proof of anything. */
-  | { state: 'unknown' };
-
-const lockUser = async (transaction: CommonQueryMethods, id: string) =>
-  transaction.maybeOne<LockedUser>(sql`
-    select ${users.fields.primaryEmail}, ${users.fields.identities}, ${users.fields.customData}
-    from ${users.table}
-    where ${users.fields.id} = ${id}
-    for update
-  `);
+/** A link that was written, for the receiver of the events. */
+export type AccountLinkEvent = {
+  eventId: string;
+  userId: string;
+  way: string;
+  email: string;
+  /** With microseconds: two links can stand in one millisecond, and the next page starts behind it. */
+  committedAt: string;
+};
 
 const insertRecord = async (
   transaction: CommonQueryMethods,
@@ -110,39 +109,23 @@ const deleteRecords = async (
   `);
 };
 
-/** Only with the user's row locked, see {@link AccountLinkAttemptQueries.getState}. */
-const readState = async (
+/** What every step that writes needs first: the user's row, and the grant that the request carries. */
+const lockOwner = async (
   transaction: CommonQueryMethods,
-  userId: string,
-  id: string
-): Promise<AccountLinkState> => {
-  const attempt = await transaction.maybeOne<{ committedAt: Nullable<number>; isInTime: boolean }>(
-    sql`
-      select ${fields.committedAt}, (${isInTime}) as is_in_time
-      from ${table}
-      where ${fields.id} = ${id} and ${fields.userId} = ${userId}
-    `
+  { userId, sessionUid, launchId }: Pick<AttemptOwner, 'userId' | 'sessionUid' | 'launchId'>
+) => {
+  const user = await lockAccountLinkUser(transaction, userId);
+  assertThat(user, buildAccountLinkExpiredError());
+  assertThat(
+    await lockLivingGrant(transaction, { id: launchId, userId, sessionUid }),
+    buildAccountLinkStartAgainError()
   );
 
-  if (!attempt) {
-    return { state: 'unknown' };
-  }
-
-  if (attempt.committedAt) {
-    return { state: 'committed', committedAt: attempt.committedAt };
-  }
-
-  return { state: attempt.isInTime ? 'open' : 'over' };
+  return user;
 };
 
-const isLockTimeout = (error: unknown) =>
-  typeof error === 'object' && error !== null && 'code' in error && error.code === '55P03';
-
 export class AccountLinkAttemptQueries {
-  constructor(
-    public readonly pool: CommonQueryMethods,
-    public readonly tenantId: string
-  ) {}
+  constructor(public readonly pool: CommonQueryMethods) {}
 
   /**
    * Start an attempt with the code that was just sent. A user has at most one attempt per session
@@ -155,13 +138,14 @@ export class AccountLinkAttemptQueries {
     userId,
     sessionUid,
     target,
+    launchId,
     email,
     codeRecord,
   }: AttemptOwner & { id: string; email: string; codeRecord: ProofRecord }) =>
     this.pool.transaction(async (transaction) => {
-      const user = await lockUser(transaction, userId);
+      const user = await lockOwner(transaction, { userId, sessionUid, launchId });
 
-      assertThat(user?.primaryEmail === email, buildAccountLinkExpiredError());
+      assertThat(user.primaryEmail === email, buildAccountLinkExpiredError());
 
       const ended = await transaction.any<ProofIds>(sql`
         update ${table}
@@ -177,21 +161,23 @@ export class AccountLinkAttemptQueries {
       return transaction.one<AccountLinkAttempt>(sql`
         insert into ${table} (
           ${fields.id}, ${fields.userId}, ${fields.sessionUid}, ${fields.target}, ${fields.email},
-          ${fields.codeVerificationId}, ${fields.createdAt}
+          ${fields.codeVerificationId}, ${fields.launchId}, ${fields.createdAt}
         ) values (
-          ${id}, ${userId}, ${sessionUid}, ${target}, ${email}, ${codeRecord.id}, clock_timestamp()
+          ${id}, ${userId}, ${sessionUid}, ${target}, ${email}, ${codeRecord.id}, ${launchId},
+          clock_timestamp()
         )
         returning *
       `);
     });
 
   /** The attempt that this user can go on with in this session. */
-  public readonly findOpen = async ({ userId, sessionUid, target }: AttemptOwner) =>
+  public readonly findOpen = async ({ userId, sessionUid, target, launchId }: AttemptOwner) =>
     this.pool.maybeOne<AccountLinkAttempt>(sql`
       select * from ${table}
       where ${fields.userId} = ${userId}
         and ${fields.sessionUid} = ${sessionUid}
         and ${fields.target} = ${target}
+        and ${fields.launchId} = ${launchId}
         and ${isOpen}
     `);
 
@@ -202,7 +188,7 @@ export class AccountLinkAttemptQueries {
     record: ProofRecord
   ) =>
     this.pool.transaction(async (transaction) => {
-      await lockUser(transaction, userId);
+      await lockAccountLinkUser(transaction, userId);
       const { rowCount } = await transaction.query(sql`
         update ${table}
         set ${fields.codeVerifiedAt} = clock_timestamp()
@@ -219,7 +205,7 @@ export class AccountLinkAttemptQueries {
   /** Send the user to the provider: only with the code of the same attempt. Replaces an earlier try. */
   public readonly startSocial = async (attemptId: string, userId: string, record: ProofRecord) =>
     this.pool.transaction(async (transaction) => {
-      await lockUser(transaction, userId);
+      await lockAccountLinkUser(transaction, userId);
 
       const attempt = await transaction.maybeOne<ProofIds>(sql`
         select ${fields.codeVerificationId}, ${fields.socialVerificationId}
@@ -253,7 +239,7 @@ export class AccountLinkAttemptQueries {
     record: ProofRecord
   ) =>
     this.pool.transaction(async (transaction) => {
-      await lockUser(transaction, userId);
+      await lockAccountLinkUser(transaction, userId);
       const { rowCount } = await transaction.query(sql`
         update ${table}
         set ${fields.socialVerifiedAt} = clock_timestamp()
@@ -269,23 +255,6 @@ export class AccountLinkAttemptQueries {
     });
 
   /**
-   * Note that the receiver of the notice may know this attempt from now on. Committed before the
-   * notice goes out, and needed by the write. A second request for the same attempt keeps it.
-   */
-  public readonly setNoticed = async (id: string, socialVerificationId: string) => {
-    const { rowCount } = await this.pool.query(sql`
-      update ${table}
-      set ${fields.noticeAt} = coalesce(${fields.noticeAt}, clock_timestamp())
-      where ${fields.id} = ${id}
-        and ${fields.socialVerificationId} = ${socialVerificationId}
-        and ${fields.codeVerifiedAt} is not null
-        and ${fields.socialVerifiedAt} is not null
-        and ${isOpen}
-    `);
-    assertThat(rowCount === 1, buildAccountLinkExpiredError());
-  };
-
-  /**
    * Write the link: all of it or nothing.
    *
    * The two proofs are used up here, and the social account is read from the proof that this very
@@ -297,6 +266,7 @@ export class AccountLinkAttemptQueries {
     userId,
     sessionUid,
     target,
+    launchId,
     socialVerificationId,
     readIdentity,
   }: AttemptOwner & {
@@ -305,13 +275,15 @@ export class AccountLinkAttemptQueries {
     readIdentity: (proofs: { code: JsonObject; social: JsonObject; email: string }) => Identity;
   }) =>
     this.pool.transaction(async (transaction) => {
-      const user = await lockUser(transaction, userId);
-      assertThat(user?.primaryEmail, buildAccountLinkExpiredError());
+      const user = await lockOwner(transaction, { userId, sessionUid, launchId });
+      assertThat(user.primaryEmail, buildAccountLinkExpiredError());
       assertThat(
         user.customData.testAccount !== true,
         new RequestError({ code: 'auth.forbidden', status: 403 })
       );
 
+      // The session is held twice on purpose: the living grant above is of this session as well. So no
+      // test turns red without that line here, and it is not left over.
       const attempt = await transaction.maybeOne<ProofIds>(sql`
         select ${fields.codeVerificationId}, ${fields.socialVerificationId}
         from ${table}
@@ -319,11 +291,11 @@ export class AccountLinkAttemptQueries {
           and ${fields.userId} = ${userId}
           and ${fields.sessionUid} = ${sessionUid}
           and ${fields.target} = ${target}
+          and ${fields.launchId} = ${launchId}
           and ${fields.email} = ${user.primaryEmail}
           and ${fields.socialVerificationId} = ${socialVerificationId}
           and ${fields.codeVerifiedAt} is not null
           and ${fields.socialVerifiedAt} is not null
-          and ${fields.noticeAt} is not null
           and ${isOpen}
         for update
       `);
@@ -348,54 +320,67 @@ export class AccountLinkAttemptQueries {
 
       await transaction.query(sql`
         update ${table}
-        set ${fields.committedAt} = clock_timestamp(), ${fields.email} = null
+        set ${fields.committedAt} = clock_timestamp(),
+          ${fields.noticeEmail} = ${fields.email},
+          ${fields.email} = null
         where ${fields.id} = ${id}
       `);
+      await endGrant(transaction, launchId);
+      // The last lock, and nothing but the end of the transaction comes after it
+      assertThat(await isAccountLinkGateOpen(transaction), buildAccountLinkTryAgainError());
 
       return updatedUser;
     });
 
   /**
-   * What became of an attempt, for the receiver of the notice. Waits for a write that is under way:
-   * `over` is only said of a row that is there and can not be committed any more.
-   *
-   * Another tenant knows no event at all, and looks for no user: "the user is gone" is a proof for the
-   * receiver, so it only comes from the tenant where the user would be.
-   *
-   * @throws {RequestError} 404 if the user is gone, 503 if the user's row is not free in 2 seconds.
+   * The links that the receiver of the events has not acknowledged, in one fixed order. The receiver
+   * reads all pages from the start each time, so it misses none that is committed late.
    */
-  public readonly getState = async (userId: string, id: string): Promise<AccountLinkState> =>
-    isAccountLinkTenant(this.tenantId)
-      ? this.withLockedUser(userId, async (transaction) => readState(transaction, userId, id))
-      : { state: 'unknown' };
+  public readonly findEvents = async ({
+    after,
+    limit,
+  }: {
+    after?: Pick<AccountLinkEvent, 'committedAt' | 'eventId'>;
+    limit: number;
+  }) =>
+    this.pool.any<AccountLinkEvent>(sql`
+      select ${fields.id} as event_id, ${fields.userId}, ${fields.target} as way,
+        ${fields.noticeEmail} as email, ${committedAtText} as committed_at
+      from ${table}
+      where ${fields.committedAt} is not null
+        and ${fields.acknowledgedAt} is null
+        ${
+          after
+            ? sql`and (${fields.committedAt}, ${fields.id}) > (${after.committedAt}::timestamptz, ${after.eventId})`
+            : sql``
+        }
+      order by ${fields.committedAt}, ${fields.id}
+      limit ${limit}
+    `);
 
   /**
-   * The receiver of the notice has stored what became of the attempt, so the row may go some day.
+   * The receiver has stored the event. The address goes, and the row may go some day. Again is fine.
    *
-   * @throws {RequestError} 409 if the attempt is open or in the other state, 404 if it is unknown.
+   * @throws {RequestError} 404 if there is no such link, also if the user is gone.
    */
-  public readonly acknowledge = async (userId: string, id: string, state: 'committed' | 'over') => {
-    assertThat(isAccountLinkTenant(this.tenantId), buildAccountLinkEventUnknownError());
-
-    return this.withLockedUser(userId, async (transaction) => {
-      const present = await readState(transaction, userId, id);
-      assertThat(present.state !== 'unknown', buildAccountLinkEventUnknownError());
-      assertThat(present.state === state, buildAccountLinkEventStateError());
-
-      await transaction.query(sql`
-        update ${table}
-        set ${fields.acknowledgedAt} = coalesce(${fields.acknowledgedAt}, clock_timestamp())
-        where ${fields.id} = ${id}
-      `);
-    });
+  public readonly acknowledge = async (id: string) => {
+    const { rowCount } = await this.pool.query(sql`
+      update ${table}
+      set ${fields.acknowledgedAt} = coalesce(${fields.acknowledgedAt}, clock_timestamp()),
+        ${fields.noticeEmail} = null
+      where ${fields.id} = ${id} and ${fields.committedAt} is not null
+    `);
+    assertThat(rowCount === 1, buildAccountLinkEventUnknownError());
   };
 
   /**
    * Empty the address and drop the proofs of attempts that are over, and delete what nobody asks for
-   * any more: 30 days after the acknowledgement, or after a day when no notice ever went out. All
-   * other rows stay as long as the user does. Runs inside the calls that touch an attempt anyway,
-   * there is no worker. It locks rows of many users, so it waits for none of them: a row that somebody
-   * holds is skipped. A failure never fails the call.
+   * any more: 30 days after the acknowledgement, or after a day when no link was written. All other
+   * rows stay as long as the user does: a link that nobody acknowledged is never deleted here.
+   *
+   * Runs inside the calls that touch an attempt anyway, there is no worker. It locks rows of many
+   * users, so it waits for none of them: a row that somebody holds is skipped. A failure never fails
+   * the call.
    */
   public readonly cleanUp = async () =>
     trySafe(
@@ -417,30 +402,11 @@ export class AccountLinkAttemptQueries {
           where ${fields.id} in (
             select ${fields.id} from ${table}
             where ${fields.acknowledgedAt} < clock_timestamp() - interval '30 days'
-              or (${fields.noticeAt} is null and ${fields.createdAt} < clock_timestamp() - interval '1 day')
+              or (${fields.committedAt} is null and ${fields.createdAt} < clock_timestamp() - interval '1 day')
             for update skip locked
           )
         `);
       })
     );
-
-  /** Run with the user's row locked, but wait for it no longer than 2 seconds. */
-  private readonly withLockedUser = async <T>(
-    userId: string,
-    run: (transaction: CommonQueryMethods) => Promise<T>
-  ): Promise<T> => {
-    try {
-      return await this.pool.transaction(async (transaction) => {
-        await transaction.query(sql`set local lock_timeout = '2s'`);
-
-        const user = await lockUser(transaction, userId);
-        assertThat(user, new RequestError({ code: 'user.user_not_exist', status: 404 }));
-
-        return run(transaction);
-      });
-    } catch (error: unknown) {
-      throw isLockTimeout(error) ? buildAccountLinkTryAgainError() : error;
-    }
-  };
 }
 /* eslint-enable max-lines */

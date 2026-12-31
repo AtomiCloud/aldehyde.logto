@@ -179,6 +179,13 @@ const account_center = {
     description: 'Prima inviamo un codice a {{email}}. Poi scegli il tuo account {{connector}}.',
     no_email:
       "Il tuo account non ha un indirizzo e-mail a cui inviare un codice. Scrivi all'assistenza.",
+    refused:
+      "Questo account {{connector}} non può essere collegato. Non è stato modificato nulla. Scrivi all'assistenza.",
+    expired:
+      'Ci è voluto troppo tempo o è stato riavviato. Non è stato modificato nulla. Ricomincia.',
+    try_again: 'Al momento non è possibile collegarlo. Non è stato modificato nulla. Riprova.',
+    start_again: 'Ricomincia dal tuo profilo. Non è stato modificato nulla.',
+    other_user: 'Qui è connesso un altro account. Non è stato modificato nulla.',
   },
   password: {
     title: 'Imposta password',

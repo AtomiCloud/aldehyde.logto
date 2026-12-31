@@ -4,6 +4,7 @@ import { generateKeyPairSync } from 'node:crypto';
 
 import { UserScope } from '@logto/core-kit';
 import {
+  accountCenterApplicationId,
   AuthenticationContextMode,
   defaultTenantId,
   deviceDemoAppApplicationId,
@@ -94,10 +95,10 @@ class MockCimdEnvSet extends EnvSet {
 
 const cimdEnvSet = new MockCimdEnvSet(defaultTenantId, EnvSet.values.dbUrl);
 
-const createTestClient = (scope?: string): KoaContextWithOIDC['oidc']['client'] => {
+const createTestClient = (scope?: string, id = clientId): KoaContextWithOIDC['oidc']['client'] => {
   // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- minimal client stub for OIDC context testing
   return {
-    clientId,
+    clientId: id,
     scope,
     metadata: () => ({ appLevelAccessControlEnabled: true }),
   } as KoaContextWithOIDC['oidc']['client'];
@@ -1029,6 +1030,65 @@ const findAccount = async (findUserById: () => Promise<typeof mockUser>) => {
   const configuration = getProviderConfiguration(provider);
   return configuration.findAccount(createOidcContext({ provider, route: 'token' }), accountId);
 };
+
+describe('the claims of the account page', () => {
+  const { env } = process;
+  const scope = 'openid profile email phone identities custom_data';
+  const linked = {
+    ...mockUser,
+    id: accountId,
+    primaryEmail: 'somebody@example.test',
+    identities: { google: { userId: 'sub-1', details: { email: 'other@example.test' } } },
+  };
+  const readClaims = async (use: 'id_token' | 'userinfo', client: string) => {
+    const tenant = new MockTenant(undefined, {
+      users: { findUserById: async () => linked },
+      logtoConfigs: {
+        getIdTokenConfig: async () => ({ enabledExtendedClaims: ['identities', 'custom_data'] }),
+      },
+    });
+    const provider = createProvider(tenant);
+    const account = await getProviderConfiguration(provider).findAccount(
+      createOidcContext({ provider, route: 'token', client: createTestClient(undefined, client) }),
+      accountId
+    );
+    return account?.claims(use, scope, {}, []);
+  };
+
+  beforeEach(() => {
+    process.env = {
+      ...env,
+      ACCOUNT_LINK_ONLY: 'google',
+      ACCOUNT_LINK_APPLICATION_ID: 'website-app',
+      ACCOUNT_LINK_RECEIVER_ID: 'receiver-app',
+      ACCOUNT_LINK_RETURN_URL: 'https://app.example.test/profile',
+    };
+  });
+
+  afterEach(() => {
+    process.env = env;
+  });
+
+  it.each(['id_token', 'userinfo'] as const)(
+    'has nothing but the ID of the user in the %s with ACCOUNT_LINK_ONLY, whatever was granted',
+    async (use) => {
+      await expect(readClaims(use, accountCenterApplicationId)).resolves.toEqual({
+        sub: accountId,
+      });
+    }
+  );
+
+  it.each(['id_token', 'userinfo'] as const)(
+    'stays as it is in the %s of every other application, and without the switch',
+    async (use) => {
+      const others = await readClaims(use, clientId);
+      expect(others).toMatchObject({ email: linked.primaryEmail, identities: linked.identities });
+
+      process.env = env;
+      await expect(readClaims(use, accountCenterApplicationId)).resolves.toEqual(others);
+    }
+  );
+});
 
 describe('findAccount', () => {
   it('should resolve the account for an active user', async () => {

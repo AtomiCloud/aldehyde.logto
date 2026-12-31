@@ -81,7 +81,9 @@ const user = {
   account_link_try_again:
     '現在連携できませんでした。何も変更されていません。もう一度お試しください。',
   account_link_event_unknown: 'このユーザーにそのアカウント連携イベントはありません。',
-  account_link_event_state_mismatch: 'アカウント連携イベントはこの状態ではありません。',
+  account_link_start_again: '最初からやり直してください。何も変更されていません。',
+  account_link_other_user: 'ここでは別のアカウントがサインインしています。何も変更されていません。',
+  account_link_round_over: 'このラウンドはもう有効ではありません。',
 };
 
 export default Object.freeze(user);

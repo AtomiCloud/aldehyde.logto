@@ -85,7 +85,9 @@ const user = {
   account_link_try_again:
     'Сейчас не удалось подключить аккаунт. Ничего не изменено. Попробуйте ещё раз.',
   account_link_event_unknown: 'У этого пользователя нет такого события привязки аккаунта.',
-  account_link_event_state_mismatch: 'Событие привязки аккаунта не находится в этом состоянии.',
+  account_link_start_again: 'Начните ещё раз с начала. Ничего не изменено.',
+  account_link_other_user: 'Здесь выполнен вход в другой аккаунт. Ничего не изменено.',
+  account_link_round_over: 'Этот раунд больше не действует.',
 };
 
 export default Object.freeze(user);

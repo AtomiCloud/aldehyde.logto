@@ -8,13 +8,14 @@ const koaAccountCenterSsr = await pickDefault(import('./koa-account-center-ssr.j
 
 const accountLink = {
   target: 'google',
-  notice: { url: 'http://notice.example.test', key: 'k'.repeat(32) },
+  applicationId: 'website-app',
+  receiverId: 'receiver-app',
   returnUrl: 'https://app.example.test/profile',
 };
 
 describe('the account page with ACCOUNT_LINK_ONLY', () => {
   it.each([undefined, { color: {} }])(
-    'always knows the switch, and nothing of the notice (sign-in experience: %o)',
+    'always knows the switch, and never tells its address (sign-in experience: %o)',
     async (signInExperience) => {
       const tenant = new MockTenant(undefined, undefined, undefined, {
         signInExperiences: {
@@ -40,10 +41,15 @@ describe('the account page with ACCOUNT_LINK_ONLY', () => {
         accountLink
       )(ctx, jest.fn());
 
+      // Deployment checks read exactly these two names before they open the account center
       expect(ctx.body).toContain(
         '"accountLink":{"target":"google","returnUrl":"https://app.example.test/profile"}'
       );
-      expect(ctx.body).not.toMatch(/notice|kkk/);
+      expect(ctx.body).not.toContain('website-app');
+      expect(ctx.response.headers).toMatchObject({
+        'referrer-policy': 'no-referrer',
+        'cache-control': 'no-store',
+      });
     }
   );
 
@@ -61,5 +67,6 @@ describe('the account page with ACCOUNT_LINK_ONLY', () => {
     await koaAccountCenterSsr(tenant.libraries)(ctx, jest.fn());
 
     expect(ctx.body).toBe(body);
+    expect(ctx.response.headers).not.toHaveProperty('referrer-policy');
   });
 });

@@ -61,6 +61,10 @@ const mockBuiltInAppEnvSet = (customDomain: string): EnvSet =>
     endpoint: new URL(customDomain),
   }) as EnvSet;
 
+const findAccountCenter = async () =>
+  // eslint-disable-next-line unicorn/no-array-callback-reference -- `Adapter#find` is not an array method
+  postgresAdapter(mockEnvSet, queries, 'Client').find(accountCenterApplicationId);
+
 describe('postgres Adapter', () => {
   it('Client Modal', async () => {
     const rejectError = new Error('Not implemented');
@@ -182,6 +186,33 @@ describe('postgres Adapter', () => {
     expect(application?.post_logout_redirect_uris).toEqual(
       expect.arrayContaining([`${customDomain}/account`])
     );
+  });
+
+  it('lets the Account Center sign out to the page where an account link starts, only with the switch', async () => {
+    const returnUrl = 'https://app.example.test/profile';
+    const before = await findAccountCenter();
+    expect(before?.post_logout_redirect_uris).not.toContain(returnUrl);
+
+    const { env } = process;
+    try {
+      process.env = {
+        ...env,
+        ACCOUNT_LINK_ONLY: 'google',
+        ACCOUNT_LINK_APPLICATION_ID: 'website-app',
+        ACCOUNT_LINK_RECEIVER_ID: 'receiver-app',
+        ACCOUNT_LINK_RETURN_URL: returnUrl,
+      };
+      const application = await findAccountCenter();
+      expect(application?.post_logout_redirect_uris).toEqual([
+        ...(Array.isArray(before?.post_logout_redirect_uris)
+          ? before.post_logout_redirect_uris
+          : []),
+        returnUrl,
+      ]);
+      expect(application?.redirect_uris).toEqual(before?.redirect_uris);
+    } finally {
+      process.env = env;
+    }
   });
 
   it('includes runtime custom-domain redirect URI for Demo App built-in app', async () => {

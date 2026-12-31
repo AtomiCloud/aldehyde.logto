@@ -82,7 +82,9 @@ const user = {
     'Demorou demais ou foi iniciado novamente. Nada foi alterado. Comece de novo.',
   account_link_try_again: 'Não foi possível conectar agora. Nada foi alterado. Tente novamente.',
   account_link_event_unknown: 'Não existe esse evento de vinculação de conta para este usuário.',
-  account_link_event_state_mismatch: 'O evento de vinculação de conta não está neste estado.',
+  account_link_start_again: 'Comece de novo desde o início. Nada foi alterado.',
+  account_link_other_user: 'Outra conta está conectada aqui. Nada foi alterado.',
+  account_link_round_over: 'Esta rodada não vale mais.',
 };
 
 export default Object.freeze(user);

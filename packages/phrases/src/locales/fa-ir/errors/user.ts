@@ -75,7 +75,9 @@ const user = {
     'این کار بیش از حد طول کشید یا دوباره شروع شد. چیزی تغییر نکرد. لطفاً دوباره شروع کنید.',
   account_link_try_again: 'اکنون نتوانستیم آن را متصل کنیم. چیزی تغییر نکرد. دوباره تلاش کنید.',
   account_link_event_unknown: 'چنین رویداد اتصال حسابی برای این کاربر وجود ندارد.',
-  account_link_event_state_mismatch: 'رویداد اتصال حساب در این وضعیت نیست.',
+  account_link_start_again: 'لطفاً دوباره از ابتدا شروع کنید. چیزی تغییر نکرد.',
+  account_link_other_user: 'حساب دیگری در اینجا وارد شده است. چیزی تغییر نکرد.',
+  account_link_round_over: 'این دور دیگر معتبر نیست.',
 };
 
 export default Object.freeze(user);
