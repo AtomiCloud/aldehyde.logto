@@ -395,6 +395,16 @@ describeWithDatabase('the attempts to connect a social account (Postgres)', () =
       await expectNothingWritten(prepared);
     });
 
+    it('refuses an address that is not one mailbox, also of an attempt that is older than the rule', async () => {
+      const user = await createUser();
+      const email = `"a,b"${user.id}@example.test`;
+      await admin.query(sql`update users set primary_email = ${email} where id = ${user.id}`);
+      const prepared = await prepare({ ...user, email });
+
+      await expect(attempts.commit(prepared)).rejects.toMatchObject(expired);
+      await expectNothingWritten(prepared);
+    });
+
     it('refuses to start with an address that is not the present email', async () => {
       const user = await createUser();
 

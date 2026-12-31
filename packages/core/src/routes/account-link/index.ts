@@ -47,6 +47,7 @@ import { buildMessageRateGuard, withMessageRateGuard } from '#src/sentinel/messa
 import { type AccountLinkConfig } from '#src/utils/account-link-config.js';
 import { assertFirstPartyClient } from '#src/utils/assert-first-party-client.js';
 import assertThat from '#src/utils/assert-that.js';
+import { isOneMailbox } from '#src/utils/one-mailbox.js';
 import { buildAppInsightsTelemetry } from '#src/utils/request.js';
 
 import { accountApiPrefix } from '../account/constants.js';
@@ -200,7 +201,8 @@ export default function accountLinkRoutes<T extends UserRouter>(
       ctx.set('Cache-Control', 'no-store');
       ctx.body = {
         id: userId,
-        ...(primaryEmail && { primaryEmail }),
+        // The page says to a user without it that no code can be sent
+        ...(primaryEmail && isOneMailbox(primaryEmail) && { primaryEmail }),
         isLinked: Boolean(identities[target]),
       };
     }
@@ -222,7 +224,7 @@ export default function accountLinkRoutes<T extends UserRouter>(
       const { value: email } = ctx.guard.body.identifier;
       const user = await users.findUserById(owner.userId);
 
-      assertThat(email === user.primaryEmail, buildForbiddenError());
+      assertThat(email === user.primaryEmail && isOneMailbox(email), buildForbiddenError());
       assertThat(!user.identities[target], buildProviderAlreadyLinkedError(target));
       assertThat(await accountLinkGates.isOpen(), buildAccountLinkTryAgainError());
 

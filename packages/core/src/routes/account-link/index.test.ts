@@ -434,6 +434,12 @@ describe('the user APIs with ACCOUNT_LINK_ONLY', () => {
       expect(body).toEqual({ id: user.id, isLinked: false });
     });
 
+    it('tells it without an address that is not one mailbox', async () => {
+      findUserById.mockResolvedValue({ ...user, primaryEmail: 'a@b.test,c@d.test' });
+      const { body } = await send('get', '/my-account');
+      expect(body).toEqual({ id: user.id, isLinked: false });
+    });
+
     it.each(allowed)('answers 403 to the test account: %s', async (line) => {
       findUserById.mockResolvedValue({ ...user, customData: { testAccount: true } });
       const [method, path = ''] = line.split(' ');
@@ -633,6 +639,17 @@ describe('the user APIs with ACCOUNT_LINK_ONLY', () => {
           data: { ...codeData, verified: false },
         },
       });
+    });
+
+    it('does not go out to an address that is not one mailbox', async () => {
+      const value = '"a,b"@example.test';
+      findUserById.mockResolvedValue({ ...user, primaryEmail: value });
+
+      await expect(steps.sendCode({ identifier: { type: 'email', value } })).resolves.toMatchObject(
+        { status: 403 }
+      );
+      expect(passcodes.sendPasscode).not.toHaveBeenCalled();
+      expect(attempts.start).not.toHaveBeenCalled();
     });
 
     it.each<[string, JsonObject, number]>([
