@@ -1,8 +1,8 @@
 /* eslint-disable max-lines -- every rule of the attempts against one database */
 /**
  * AtomiCloud fork: the attempts to connect a social account, against a real Postgres and with the
- * database role of a tenant. Runs only when `ACCOUNT_LINK_TEST_DB_URL` points to a seeded database
- * (`fork/harness/connect-google.sh` makes one, and proves that each rule has a red test).
+ * database role of a tenant. Runs only when `ACCOUNT_LINK_ATTEMPT_TEST_DB_URL` points to a seeded
+ * database (`fork/harness/connect-google.sh` makes one, and proves that each rule has a red test).
  */
 import { adminTenantId, defaultTenantId, type Identity, type JsonObject } from '@logto/schemas';
 import { generateStandardId } from '@logto/shared';
@@ -27,7 +27,7 @@ const { jest } = import.meta;
 // Some of these wait for a lock on purpose
 jest.setTimeout(30_000);
 
-const databaseUrl = process.env.ACCOUNT_LINK_TEST_DB_URL;
+const databaseUrl = process.env.ACCOUNT_LINK_ATTEMPT_TEST_DB_URL;
 const describeWithDatabase = databaseUrl ? describe : describe.skip;
 
 const target = 'google';

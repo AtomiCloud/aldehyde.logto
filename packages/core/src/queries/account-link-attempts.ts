@@ -374,9 +374,11 @@ export class AccountLinkAttemptQueries {
   /**
    * Empty the address and drop the proofs of attempts that are over, and delete what nobody asks for
    * any more: 30 days after the acknowledgement, or after a day when no link was written. All other
-   * rows stay as long as the user does: a link that nobody acknowledged is never deleted here. Runs inside the calls that touch an attempt anyway,
-   * there is no worker. It locks rows of many users, so it waits for none of them: a row that somebody
-   * holds is skipped. A failure never fails the call.
+   * rows stay as long as the user does: a link that nobody acknowledged is never deleted here.
+   *
+   * Runs inside the calls that touch an attempt anyway, there is no worker. It locks rows of many
+   * users, so it waits for none of them: a row that somebody holds is skipped. A failure never fails
+   * the call.
    */
   public readonly cleanUp = async () =>
     trySafe(

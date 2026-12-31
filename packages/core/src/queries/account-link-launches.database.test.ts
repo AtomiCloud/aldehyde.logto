@@ -2,7 +2,7 @@
 /**
  * AtomiCloud fork: who is handed over, whether a link can be written now, and what the receiver of the
  * events gets, against a real Postgres and with the database role of a tenant. Like
- * `account-link-attempts.database.test.ts`, only when `ACCOUNT_LINK_TEST_DB_URL` is set.
+ * `account-link-attempts.database.test.ts`, only when `ACCOUNT_LINK_LAUNCH_TEST_DB_URL` is set.
  */
 import { defaultTenantId, type Identity, type JsonObject } from '@logto/schemas';
 import { generateStandardId } from '@logto/shared';
@@ -24,7 +24,7 @@ const { jest } = import.meta;
 // Some of these wait for a lock on purpose
 jest.setTimeout(30_000);
 
-const databaseUrl = process.env.ACCOUNT_LINK_TEST_DB_URL;
+const databaseUrl = process.env.ACCOUNT_LINK_LAUNCH_TEST_DB_URL;
 const describeWithDatabase = databaseUrl ? describe : describe.skip;
 
 const target = 'google';

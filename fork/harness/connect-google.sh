@@ -64,7 +64,7 @@ cd packages/core
 export NODE_OPTIONS="--experimental-vm-modules --max_old_space_size=4096"
 pnpm exec jest --runInBand build/queries/user build/errors build/middleware build/utils/account-link \
   build/libraries build/routes build/oidc/adapter
-export ACCOUNT_LINK_TEST_DB_URL="${db}"
+export ACCOUNT_LINK_ATTEMPT_TEST_DB_URL="${db}" ACCOUNT_LINK_LAUNCH_TEST_DB_URL="${db}"
 database_test="build/queries/account-link-attempts.database.test.js"
 launch_test="build/queries/account-link-launches.database.test.js"
 pnpm exec jest --runInBand "${database_test}" "${launch_test}"

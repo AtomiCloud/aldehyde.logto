@@ -121,10 +121,20 @@ jobs:
         env:
           DB_URL: postgres://postgres:postgres@localhost:5432/job_queue_test
 
+      # AtomiCloud fork: one database for each of the two files, they run side by side
+      - name: Setup account link test databases
+        run: |
+          DB_URL="$POSTGRES/account_link_attempt_test" pnpm cli db seed --test
+          DB_URL="$POSTGRES/account_link_launch_test" pnpm cli db seed --test
+        env:
+          POSTGRES: postgres://postgres:postgres@localhost:5432
+
       - name: Test
         run: pnpm ci:test
         env:
           JOB_QUEUE_TEST_DB_URL: postgres://postgres:postgres@localhost:5432/job_queue_test
+          ACCOUNT_LINK_ATTEMPT_TEST_DB_URL: postgres://postgres:postgres@localhost:5432/account_link_attempt_test
+          ACCOUNT_LINK_LAUNCH_TEST_DB_URL: postgres://postgres:postgres@localhost:5432/account_link_launch_test
 
       - name: Codecov core
         uses: codecov/codecov-action@v4

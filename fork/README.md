@@ -579,8 +579,8 @@ Conflicts, if any, are confined to the files the fork edits: the boot-seed and i
 `LogtoSignature` component and its account-center unit test, the experience loader and button
 components and their unit tests, the SSR middleware (`koa-experience-ssr.ts`), the application details
 page of the Admin Console (`ApplicationDetailsContent/index.tsx`, three lines), the test-account guards,
-`.github/workflows/commitlint.yml` and
-`.scripts/package.sh`.
+`.github/workflows/commitlint.yml`, `.github/workflows/main.yml` (the databases of the account link
+tests) and `.scripts/package.sh`.
 
 Upstream tests stay as upstream wrote them. Change one only where the fork changes that behaviour on
 purpose, and say why in the test.
