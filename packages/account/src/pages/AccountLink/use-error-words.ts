@@ -12,6 +12,10 @@ const codeWords = 'account_center.verification.error_invalid_code';
 const wordsByCode = new Map([
   ['user.account_link_refused', 'account_center.connect.refused'],
   ['user.account_link_expired', 'account_center.connect.expired'],
+  ['user.account_link_start_again', 'account_center.connect.start_again'],
+  ['user.account_link_other_user', 'account_center.connect.other_user'],
+  // The next hand-over brings a new sign-in
+  ['auth.unauthorized', 'account_center.connect.start_again'],
   ['verification_code.not_found', codeWords],
   ['verification_code.code_mismatch', codeWords],
   ['verification_code.expired', codeWords],

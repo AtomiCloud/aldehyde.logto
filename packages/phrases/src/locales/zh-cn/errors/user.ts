@@ -68,7 +68,9 @@ const user = {
   account_link_expired: '操作超时或已重新开始。未作任何更改。请重新开始。',
   account_link_try_again: '暂时无法连接。未作任何更改。请重试。',
   account_link_event_unknown: '该用户没有此账号关联事件。',
-  account_link_event_state_mismatch: '该账号关联事件不处于此状态。',
+  account_link_start_again: '请从头开始。未作任何更改。',
+  account_link_other_user: '此处登录的是另一个账号。未作任何更改。',
+  account_link_round_over: '此轮次已失效。',
 };
 
 export default Object.freeze(user);

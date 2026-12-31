@@ -178,6 +178,8 @@ const account_center = {
     expired:
       'Trvalo to příliš dlouho nebo se začalo znovu. Nic se nezměnilo. Začněte prosím znovu.',
     try_again: 'Teď se to nepodařilo připojit. Nic se nezměnilo. Zkuste to znovu.',
+    start_again: 'Začněte prosím znovu ze svého profilu. Nic se nezměnilo.',
+    other_user: 'Je zde přihlášen jiný účet. Nic se nezměnilo.',
   },
   password: {
     title: 'Nastavit heslo',

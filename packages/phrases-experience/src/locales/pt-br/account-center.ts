@@ -183,6 +183,8 @@ const account_center = {
       'Esta conta {{connector}} não pode ser conectada. Nada foi alterado. Escreva para o suporte.',
     expired: 'Demorou demais ou foi iniciado novamente. Nada foi alterado. Comece de novo.',
     try_again: 'Não foi possível conectar agora. Nada foi alterado. Tente novamente.',
+    start_again: 'Comece de novo pelo seu perfil. Nada foi alterado.',
+    other_user: 'Outra conta está conectada aqui. Nada foi alterado.',
   },
   password: {
     title: 'Definir senha',

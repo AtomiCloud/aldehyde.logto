@@ -83,7 +83,9 @@ const user = {
     'Al momento non è possibile collegarlo. Non è stato modificato nulla. Riprova.',
   account_link_event_unknown:
     'Non esiste un evento di collegamento account di questo tipo per questo utente.',
-  account_link_event_state_mismatch: "L'evento di collegamento account non è in questo stato.",
+  account_link_start_again: "Ricomincia dall'inizio. Non è stato modificato nulla.",
+  account_link_other_user: 'Qui è connesso un altro account. Non è stato modificato nulla.',
+  account_link_round_over: 'Questo ciclo non è più valido.',
 };
 
 export default Object.freeze(user);

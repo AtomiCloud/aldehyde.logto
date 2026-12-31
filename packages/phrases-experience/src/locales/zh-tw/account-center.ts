@@ -168,6 +168,8 @@ const account_center = {
     refused: '無法連結此 {{connector}} 帳號。未做任何變更。請聯絡客服。',
     expired: '操作逾時或已重新開始。未做任何變更。請重新開始。',
     try_again: '暫時無法連結。未做任何變更。請再試一次。',
+    start_again: '請從您的個人資料頁重新開始。未做任何變更。',
+    other_user: '此處登入的是另一個帳號。未做任何變更。',
   },
   password: {
     title: '設定密碼',

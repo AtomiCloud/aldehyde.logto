@@ -37,8 +37,6 @@ const expectedRouteScopes: Readonly<
   'PATCH /users/:userId': UpdateUsers,
   'DELETE /users/:userId': DeleteUsers,
   // AtomiCloud fork
-  'GET /users/:userId/account-link-events/:eventId': ReadUsers,
-  'POST /users/:userId/account-link-events/:eventId/acknowledgement': UpdateUsers,
   'GET /users/:userId/all-identities': ReadUsers,
   'GET /users/:userId/custom-data': ReadUsers,
   'PATCH /users/:userId/custom-data': UpdateUsers,

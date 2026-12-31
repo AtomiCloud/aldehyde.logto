@@ -184,6 +184,8 @@ const account_center = {
     expired:
       'Ci è voluto troppo tempo o è stato riavviato. Non è stato modificato nulla. Ricomincia.',
     try_again: 'Al momento non è possibile collegarlo. Non è stato modificato nulla. Riprova.',
+    start_again: 'Ricomincia dal tuo profilo. Non è stato modificato nulla.',
+    other_user: 'Qui è connesso un altro account. Non è stato modificato nulla.',
   },
   password: {
     title: 'Imposta password',

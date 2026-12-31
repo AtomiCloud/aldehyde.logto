@@ -186,6 +186,8 @@ const account_center = {
     expired:
       'Ha tardado demasiado o se ha iniciado de nuevo. No se ha cambiado nada. Empieza de nuevo.',
     try_again: 'No hemos podido conectarla ahora. No se ha cambiado nada. Inténtalo de nuevo.',
+    start_again: 'Vuelve a empezar desde tu perfil. No se ha cambiado nada.',
+    other_user: 'Aquí hay otra cuenta con la sesión iniciada. No se ha cambiado nada.',
   },
   password: {
     title: 'Establecer contraseña',

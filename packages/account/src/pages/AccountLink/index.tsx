@@ -4,7 +4,11 @@
  * in the URL is never used. The server holds every rule of this again.
  */
 import Button from '@experience/shared/components/Button';
-import { accountCenterSocialStatePrefix, type ExperienceSocialConnector } from '@logto/schemas';
+import {
+  accountCenterSocialStatePrefix,
+  type ExperienceSocialConnector,
+  type UserProfileResponse,
+} from '@logto/schemas';
 import { useCallback, useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
@@ -28,6 +32,7 @@ import useErrorWords from './use-error-words';
 type Props = {
   readonly target: string;
   readonly returnUrl: string;
+  readonly userInfo: Partial<UserProfileResponse>;
 };
 
 type FlowProps = {
@@ -153,14 +158,13 @@ const Flow = ({ connector, email, returnUrl }: FlowProps) => {
   );
 };
 
-const AccountLink = ({ target, returnUrl }: Props) => {
+const AccountLink = ({ target, returnUrl, userInfo }: Props) => {
   const { connectorId } = useParams<{ connectorId: string }>();
-  const { experienceSettings, isLoadingUserInfo, userInfo, userInfoError } =
-    useContext(PageContext);
+  const { experienceSettings } = useContext(PageContext);
   const connector = experienceSettings?.socialConnectors.find(
     (connector) => connector.id === connectorId && connector.target === target
   );
-  const isConnected = Boolean(userInfo?.identities?.[target]);
+  const isConnected = Boolean(userInfo.identities?.[target]);
   const leave = useCallback(() => {
     window.location.replace(returnUrl);
   }, [returnUrl]);
@@ -175,7 +179,7 @@ const AccountLink = ({ target, returnUrl }: Props) => {
     return <Home />;
   }
 
-  if (isLoadingUserInfo || Boolean(userInfoError) || !userInfo || isConnected) {
+  if (isConnected) {
     return <GlobalLoading />;
   }
 

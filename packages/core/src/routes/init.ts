@@ -22,6 +22,7 @@ import { accountApiPrefix } from './account/constants.js';
 import accountRoutes from './account/index.js';
 import accountCentersRoutes from './account-center/index.js';
 import accountLinkRoutes from './account-link/index.js';
+import accountLinkManagementRoutes from './account-link-management.js';
 import adminUserRoutes from './admin-user/index.js';
 import applicationRoutes from './applications/application.js';
 import authnRoutes from './authn.js';
@@ -120,6 +121,7 @@ export const createRouters = (
   customProfileFieldsRoutes(managementRouter, tenant);
   secretsRoutes(managementRouter, tenant);
   cimdRoutes(managementRouter, tenant);
+  accountLinkManagementRoutes(managementRouter, tenant);
 
   // General anonymous router for publicly accessible APIs
   const anonymousRouter: AnonymousRouter = new Router();
@@ -128,7 +130,7 @@ export const createRouters = (
   userRouter.use(koaOidcAuth(tenant));
   if (accountLink) {
     // AtomiCloud fork: first of all, so that no route is reachable that is not in its list
-    userRouter.use(koaAccountLinkOnly(tenant));
+    userRouter.use(koaAccountLinkOnly(tenant, accountLink));
   }
   userRouter.use(koaEmailI18n(tenant.queries));
   // TODO(LOG-10147): Rename to koaApiHooks, this middleware is used for both management API and user API

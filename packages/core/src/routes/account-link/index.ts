@@ -1,10 +1,13 @@
 /* eslint-disable max-lines -- the five steps belong together */
 /**
- * AtomiCloud fork: the five steps of a user who connects a social account in the account center,
- * with `ACCOUNT_LINK_ONLY`: ask for a code, give it back, go to the provider, come back, link.
+ * AtomiCloud fork: the way of a user who connects a social account in the account center, with
+ * `ACCOUNT_LINK_ONLY`: the application hands the user over, the page hands that value in for its grant
+ * and reads who it is, asks for a code, gives it back, goes to the provider, comes back, links.
  *
- * All steps belong to one attempt (queries/account-link-attempts.ts) of one user in one session. A
- * recent sign-in or any other proof of the user counts for nothing here.
+ * The hand-over and its grant are in queries/account-link-launches.ts, and `koaAccountLinkOnly` checks
+ * the grant of every request. All steps from the code on belong to one attempt of that grant
+ * (queries/account-link-attempts.ts) of one user in one session. A recent sign-in or any other proof
+ * of the user counts for nothing here.
  *
  * The paths are those of upstream, whose own handlers are registered later. A handler here never
  * calls `next()`, or the one of upstream would run as well.
@@ -29,11 +32,13 @@ import { z } from 'zod';
 
 import {
   buildAccountLinkExpiredError,
+  buildAccountLinkOtherUserError,
   buildAccountLinkRefusedError,
+  buildAccountLinkStartAgainError,
+  buildAccountLinkTryAgainError,
 } from '#src/errors/RequestError/account-link.js';
 import RequestError from '#src/errors/RequestError/index.js';
 import { buildProviderAlreadyLinkedError } from '#src/errors/RequestError/provider-already-linked.js';
-import { sendAccountLinkNotice } from '#src/libraries/account-link-notice.js';
 import { buildVerificationRecordByIdAndType } from '#src/libraries/verification.js';
 import type { WithAuthContext } from '#src/middleware/koa-auth/index.js';
 import koaGuard from '#src/middleware/koa-guard.js';
@@ -42,7 +47,6 @@ import { buildMessageRateGuard, withMessageRateGuard } from '#src/sentinel/messa
 import { type AccountLinkConfig } from '#src/utils/account-link-config.js';
 import { assertFirstPartyClient } from '#src/utils/assert-first-party-client.js';
 import assertThat from '#src/utils/assert-that.js';
-import { getConsoleLogFromContext } from '#src/utils/console.js';
 import { buildAppInsightsTelemetry } from '#src/utils/request.js';
 
 import { accountApiPrefix } from '../account/constants.js';
@@ -101,14 +105,14 @@ const readIdentity = ({
 export default function accountLinkRoutes<T extends UserRouter>(
   router: T,
   tenant: RouterInitArgs<T>[1],
-  { target, notice }: AccountLinkConfig
+  { target }: AccountLinkConfig
 ) {
   const { queries, libraries, sentinel, envSet } = tenant;
-  const { accountLinkAttempts, users } = queries;
+  const { accountLinkAttempts, accountLinkGates, accountLinkLaunches, users } = queries;
 
   /** Who asks: the user in a session, through an application of the tenant that may link accounts. */
   const getOwner = async ({ auth, accountCenter }: WithAuthContext & WithAccountCenterContext) => {
-    const { id: userId, sessionUid, scopes, clientId } = auth;
+    const { id: userId, sessionUid, scopes, clientId, accountLinkLaunchId: launchId } = auth;
 
     assertThat(
       accountCenter.fields.social === AccountCenterControlValue.Edit,
@@ -120,9 +124,85 @@ export default function accountLinkRoutes<T extends UserRouter>(
     );
     await assertFirstPartyClient(queries, clientId);
     assertThat(sessionUid, buildForbiddenError());
+    assertThat(launchId, buildAccountLinkStartAgainError());
 
-    return { userId, sessionUid, target };
+    return { userId, sessionUid, target, launchId };
   };
+
+  router.post(
+    `${accountApiPrefix}/link-launches`,
+    koaAccountCenter(queries),
+    koaGuard({
+      body: z.object({ purpose: z.literal(target) }),
+      response: z.object({ launch: z.string() }),
+      status: [201, 400, 401, 403, 503],
+    }),
+    async (ctx) => {
+      assertThat(await accountLinkGates.isOpen(), buildAccountLinkTryAgainError());
+
+      ctx.set('Cache-Control', 'no-store');
+      ctx.body = { launch: await accountLinkLaunches.create(ctx.auth.id, target) };
+      ctx.status = 201;
+    }
+  );
+
+  router.post(
+    `${accountApiPrefix}/link-launches/redeem`,
+    koaAccountCenter(queries),
+    koaGuard({
+      body: z.object({ launch: z.string().min(1).max(64) }),
+      response: z.object({ grant: z.string(), expiresAt: z.string() }),
+      status: [200, 400, 401, 403, 503],
+    }),
+    async (ctx) => {
+      const { id: userId, sessionUid } = ctx.auth;
+      assertThat(sessionUid, buildForbiddenError());
+
+      const redeemed = await accountLinkLaunches.redeem({
+        userId,
+        sessionUid,
+        target,
+        launch: ctx.guard.body.launch,
+      });
+
+      assertThat(redeemed.result !== 'other_user', buildAccountLinkOtherUserError());
+      assertThat(redeemed.result !== 'closed', buildAccountLinkTryAgainError());
+      assertThat(redeemed.result === 'granted', buildAccountLinkStartAgainError());
+
+      ctx.set('Cache-Control', 'no-store');
+      ctx.body = {
+        grant: redeemed.grant,
+        expiresAt: new Date(redeemed.expiresAt).toISOString(),
+      };
+    }
+  );
+
+  // The one read of the page, in place of the profile of upstream: no scope of the token decides about
+  // the address, because the page asks for none. It would stand in the ID token before any grant.
+  router.get(
+    accountApiPrefix,
+    koaAccountCenter(queries),
+    koaGuard({
+      response: z.object({
+        id: z.string(),
+        primaryEmail: z.string().optional(),
+        identities: z.record(z.object({ userId: z.string() })),
+      }),
+      status: [200, 401, 403],
+    }),
+    async (ctx) => {
+      const { userId } = await getOwner(ctx);
+      const { primaryEmail, identities } = await users.findUserById(userId);
+      const identity = identities[target];
+
+      ctx.set('Cache-Control', 'no-store');
+      ctx.body = {
+        id: userId,
+        ...(primaryEmail && { primaryEmail }),
+        identities: identity ? { [target]: { userId: identity.userId } } : {},
+      };
+    }
+  );
 
   router.post(
     `${verificationApiPrefix}/verification-code`,
@@ -133,7 +213,7 @@ export default function accountLinkRoutes<T extends UserRouter>(
         templateType: z.literal(TemplateType.UserPermissionValidation).optional(),
       }),
       response: z.object({ verificationRecordId: z.string(), expiresAt: z.string() }),
-      status: [201, 400, 401, 403, 422, 429, 501],
+      status: [201, 400, 401, 403, 422, 429, 501, 503],
     }),
     async (ctx) => {
       const owner = await getOwner(ctx);
@@ -142,6 +222,7 @@ export default function accountLinkRoutes<T extends UserRouter>(
 
       assertThat(email === user.primaryEmail, buildForbiddenError());
       assertThat(!user.identities[target], buildProviderAlreadyLinkedError(target));
+      assertThat(await accountLinkGates.isOpen(), buildAccountLinkTryAgainError());
 
       const code = createNewCodeVerificationRecord(
         libraries,
@@ -373,19 +454,12 @@ export default function accountLinkRoutes<T extends UserRouter>(
       const { socialIdentity } = await record.toUserProfile();
       const user = await users.findUserById(userId);
 
-      // The write decides about all of this again. Here it saves a notice of a link that can't be.
+      // The write decides about all of this again, except for the words of a refusal
       assertThat(user.primaryEmail === attempt.email, buildAccountLinkExpiredError());
       assertThat(!user.identities[target], buildProviderAlreadyLinkedError(target));
       assertThat(
         !(await users.hasUserWithIdentity(target, socialIdentity.userInfo.id, userId)),
         buildAccountLinkRefusedError(target)
-      );
-
-      await accountLinkAttempts.setNoticed(attempt.id, socialVerificationId);
-      await sendAccountLinkNotice(
-        notice,
-        { eventId: attempt.id, userId, way: target, email: attempt.email },
-        getConsoleLogFromContext(ctx)
       );
 
       const updatedUser = await accountLinkAttempts.commit({

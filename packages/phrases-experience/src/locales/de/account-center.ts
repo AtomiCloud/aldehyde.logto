@@ -191,6 +191,8 @@ const account_center = {
       'Es hat zu lange gedauert oder wurde neu gestartet. Es wurde nichts geändert. Bitte beginnen Sie von vorn.',
     try_again:
       'Die Verbindung ist gerade nicht möglich. Es wurde nichts geändert. Versuchen Sie es erneut.',
+    start_again: 'Bitte beginnen Sie noch einmal in Ihrem Profil. Es wurde nichts geändert.',
+    other_user: 'Hier ist ein anderes Konto angemeldet. Es wurde nichts geändert.',
   },
   password: {
     title: 'Passwort festlegen',

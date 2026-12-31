@@ -1,0 +1,104 @@
+{
+  "tags": [
+    {
+      "name": "Account link events",
+      "description": "The links to a social account that users wrote in the account center with `ACCOUNT_LINK_ONLY`, for the one receiver that stores them. Only the tenant `default` has them."
+    },
+    {
+      "name": "Account link gate",
+      "description": "Whether users can link a social account now. The receiver of the account link events opens it for a short time after each round."
+    }
+  ],
+  "paths": {
+    "/api/account-link-events": {
+      "get": {
+        "summary": "Get account link events",
+        "description": "Get the links that were written and not acknowledged yet, oldest first. Read all pages from the start each time: a link can become visible after a later one.",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The `committedAt` and the `eventId` of the last event of the page before, with a comma between them."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The size of the page, 50 at most."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The events. `email` is the address that got the code."
+          },
+          "400": {
+            "description": "The value of `after` or `limit` is wrong."
+          },
+          "403": {
+            "description": "This tenant has no account link events."
+          }
+        }
+      }
+    },
+    "/api/account-link-events/{eventId}/acknowledgement": {
+      "post": {
+        "summary": "Acknowledge account link event",
+        "description": "Say that the event was stored. Its address is removed now, and the event is deleted 30 days later. Can be sent more than once.",
+        "responses": {
+          "204": {
+            "description": "The event was acknowledged."
+          },
+          "404": {
+            "description": "There is no such event."
+          }
+        }
+      }
+    },
+    "/api/account-link-gate/rounds": {
+      "post": {
+        "summary": "Begin account link round",
+        "description": "Get the number of a new round. From now on no earlier round can open the gate.",
+        "responses": {
+          "201": {
+            "description": "The number of the round."
+          },
+          "403": {
+            "description": "This tenant has no gate."
+          }
+        }
+      }
+    },
+    "/api/account-link-gate": {
+      "put": {
+        "summary": "Set account link gate",
+        "description": "Open the gate until 10 minutes after the start of the round, or close it. Closing counts from every round, and uses up every number that was given out.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "open": {
+                    "description": "Whether users can link now."
+                  },
+                  "round": {
+                    "description": "The number of the round. Needed to open."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Until when the gate is open, or null."
+          },
+          "403": {
+            "description": "This tenant has no gate."
+          },
+          "409": {
+            "description": "The round does not count any more. Nothing was changed."
+          }
+        }
+      }
+    }
+  }
+}

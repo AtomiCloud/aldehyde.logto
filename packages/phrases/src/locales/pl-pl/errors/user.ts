@@ -83,7 +83,9 @@ const user = {
   account_link_try_again:
     'Nie udało się teraz połączyć konta. Nic nie zostało zmienione. Spróbuj ponownie.',
   account_link_event_unknown: 'Ten użytkownik nie ma takiego zdarzenia połączenia konta.',
-  account_link_event_state_mismatch: 'Zdarzenie połączenia konta nie jest w tym stanie.',
+  account_link_start_again: 'Zacznij jeszcze raz od początku. Nic nie zostało zmienione.',
+  account_link_other_user: 'Zalogowane jest tu inne konto. Nic nie zostało zmienione.',
+  account_link_round_over: 'Ta runda już się nie liczy.',
 };
 
 export default Object.freeze(user);

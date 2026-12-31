@@ -13,13 +13,16 @@ import renderWithPageContext, {
   mockSignInExperienceSettings,
   mockUserInfo,
 } from '@ac/__mocks__/RenderWithPageContext';
+import { redeemAccountLinkLaunch } from '@ac/apis/account-link';
 import {
   createSocialVerification,
   linkSocialIdentity,
   verifySocialVerification,
 } from '@ac/apis/social';
+import { getUserInfo } from '@ac/apis/user';
 import { sendEmailVerificationCode, verifyEmailVerificationCode } from '@ac/apis/verification';
 import { handleAccountCenterRoute } from '@ac/utils/account-center-route';
+import { accountLinkGrant, accountLinkLaunch } from '@ac/utils/account-link-launch';
 import { accountStorage, sessionStorage as accountSession } from '@ac/utils/session-storage';
 
 jest.mock('@logto/react', () => ({
@@ -31,6 +34,8 @@ jest.mock('@logto/react', () => ({
   useLogto: jest.fn(),
   useHandleSignInCallback: jest.fn(() => ({ error: undefined })),
 }));
+jest.mock('@ac/apis/account-link', () => ({ redeemAccountLinkLaunch: jest.fn() }));
+jest.mock('@ac/apis/user', () => ({ getUserInfo: jest.fn() }));
 jest.mock('@ac/apis/social', () => ({
   createSocialVerification: jest.fn(),
   linkSocialIdentity: jest.fn(),
@@ -45,6 +50,8 @@ jest.mock('@ac/components/GlobalLoading', () => () => <div>Global loading</div>)
 const returnUrl = 'https://app.example.test/profile';
 const email = 'somebody@example.test';
 const signIn = jest.fn();
+const signOut = jest.fn();
+const mockUser = { ...mockUserInfo, primaryEmail: email, identities: {} };
 const replace = jest.fn();
 const assign = jest.fn();
 const expiresAt = new Date(Date.now() + 600_000).toISOString();
@@ -75,6 +82,7 @@ const open = (path: string, pageContext: Partial<PageContextType> = {}, isAuthen
     isAuthenticated,
     isLoading: false,
     signIn,
+    signOut,
     getAccessToken: async () => 'token',
   } as unknown as ReturnType<typeof useLogto>);
 
@@ -96,7 +104,8 @@ const open = (path: string, pageContext: Partial<PageContextType> = {}, isAuthen
             logoDark: null,
           })),
         },
-        userInfo: { ...mockUserInfo, primaryEmail: email, identities: {} },
+        // The page reads the user itself, so this one must never show
+        userInfo: { ...mockUserInfo, primaryEmail: 'cached@example.test', identities: {} },
         ...pageContext,
       },
     }
@@ -114,7 +123,9 @@ const typeCode = async () => {
     .mockResolvedValue({ verificationRecordId: 'code-record', expiresAt });
   const setToast = jest.fn();
   const view = open('/social/google-id', { setToast });
-  fireEvent.click(view.getByRole('button', { name: 'account_center.code_verification.send' }));
+  fireEvent.click(
+    await view.findByRole('button', { name: 'account_center.code_verification.send' })
+  );
   const [first] = await view.findAllByRole('spinbutton');
   fireEvent.paste(first!, { clipboardData: { getData: () => '123123' } });
   return { ...view, setToast };
@@ -137,6 +148,12 @@ describe('the account center with ACCOUNT_LINK_ONLY', () => {
       accountLink: { target: 'google', returnUrl },
       signInExperience: {},
     });
+    accountLinkGrant.set('grant-1');
+    jest.mocked(getUserInfo).mockReset().mockResolvedValue(mockUser);
+    jest
+      .mocked(redeemAccountLinkLaunch)
+      .mockReset()
+      .mockResolvedValue({ grant: 'grant-2', expiresAt });
   });
 
   afterEach(() => {
@@ -165,62 +182,184 @@ describe('the account center with ACCOUNT_LINK_ONLY', () => {
   });
 
   it('asks for a sign-in only for the page of the act', () => {
-    open('/security', { userInfo: undefined }, false);
+    open('/security', {}, false);
     expect(signIn).not.toHaveBeenCalled();
-    open('/social/google-id', { userInfo: undefined }, false);
+    open('/social/google-id', {}, false);
     expect(signIn).toHaveBeenCalledTimes(1);
   });
 
-  it('has nothing for a user whom the server refuses, and does not sign in again and again', () => {
-    const { queryByText } = open('/social/google-id', {
-      userInfo: undefined,
-      userInfoError: buildError(403, 'auth.forbidden'),
-    });
+  it('has nothing for a user whom the server refuses, and does not sign in again and again', async () => {
+    jest.mocked(getUserInfo).mockRejectedValue(buildError(403, 'auth.forbidden'));
+    const { findByText } = open('/social/google-id');
 
-    expect(queryByText('account_center.home.title')).not.toBeNull();
+    await findByText('account_center.home.title');
+    expect(getUserInfo).toHaveBeenCalledTimes(1);
     expect(signIn).not.toHaveBeenCalled();
   });
 
-  it.each<[string, Error]>([
-    ['an error of the server', buildError(500, 'entity.unknown')],
-    ['a network that is away', new TypeError('Failed to fetch')],
+  it.each<[string, Error, string]>([
+    ['an error of the server', buildError(500, 'entity.unknown', serverWords), 'try_again'],
+    ['a network that is away', new TypeError('Failed to fetch'), 'try_again'],
+    ['no answer in time', new TimeoutError({} as Request), 'try_again'],
+    ['a dead token', buildError(401, 'auth.unauthorized', serverWords), 'start_again'],
+    ['a dead grant', buildError(403, 'user.account_link_start_again', serverWords), 'start_again'],
+  ])(
+    'shows an error and the way back after %s, and does not load for ever',
+    async (_, error, words) => {
+      jest.mocked(getUserInfo).mockRejectedValue(error);
+      const { findByText, queryByText, getByRole } = open('/social/google-id');
 
-    ['no answer in time', new TimeoutError({} as Request)],
-  ])('shows an error and the way back after %s, and does not load for ever', (_, userInfoError) => {
-    const { queryByText, getByRole } = open('/social/google-id', {
-      userInfo: undefined,
-      userInfoError,
-    });
+      await findByText(`account_center.connect.${words}`);
+      expect(queryByText(serverWords)).toBeNull();
+      // It would fail once more after a sign-in, and so on
+      expect(getUserInfo).toHaveBeenCalledTimes(1);
+      expect(signIn).not.toHaveBeenCalled();
+      fireEvent.click(getByRole('button', { name: 'action.back' }));
+      expect(replace).toHaveBeenCalledWith(returnUrl);
+    }
+  );
 
-    expect(queryByText('error.something_went_wrong')).not.toBeNull();
-    // It would fail once more after a sign-in, and so on
-    expect(signIn).not.toHaveBeenCalled();
-    fireEvent.click(getByRole('button', { name: 'action.back' }));
-    expect(replace).toHaveBeenCalledWith(returnUrl);
-  });
+  it('says it to a user without an email, and shows no button', async () => {
+    jest.mocked(getUserInfo).mockResolvedValue({ id: mockUser.id, identities: {} });
+    const { findByText, queryByRole } = open('/social/google-id');
 
-  it.each<[string, Error]>([
-    ['the server does not take the token', buildError(401, 'auth.unauthorized')],
-    ['there is no token any more', new Error('Session expired')],
-  ])('signs in once more when %s', (_, userInfoError) => {
-    open('/social/google-id', { userInfo: undefined, userInfoError });
-    expect(signIn).toHaveBeenCalledTimes(1);
-  });
-
-  it('says it to a user without an email, and shows no button', () => {
-    const { queryByText, queryByRole } = open('/social/google-id', {
-      userInfo: { ...mockUserInfo, primaryEmail: null, identities: {} },
-    });
-
-    expect(queryByText('account_center.connect.no_email')).not.toBeNull();
+    await findByText('account_center.connect.no_email');
     expect(queryByRole('button')).toBeNull();
   });
 
-  it('leaves at once when the user is connected', () => {
-    open('/social/google-id', {
-      userInfo: { ...mockUserInfo, primaryEmail: email, identities: { google: { userId: 'x' } } },
+  it('leaves at once when the user is connected', async () => {
+    jest
+      .mocked(getUserInfo)
+      .mockResolvedValue({ ...mockUser, identities: { google: { userId: 'x' } } });
+    open('/social/google-id');
+    await waitFor(() => {
+      expect(replace).toHaveBeenCalledWith(returnUrl);
     });
-    expect(replace).toHaveBeenCalledWith(returnUrl);
+  });
+
+  describe('the user who was handed over', () => {
+    const tokenKeys = ['idToken', 'refreshToken', 'accessToken'].map(
+      (key) => `logto:account-center:${key}`
+    );
+    const replaceState = jest.spyOn(window.history, 'replaceState').mockImplementation();
+
+    /** The page loads with this fragment, and everything of an earlier visit is still there. */
+    const load = (hash: string) => {
+      open('/social/google-id?ui_locales=zh-CN&login_hint=other%40example.test', {}, false);
+      Reflect.set(window.location, 'hash', hash);
+      window.sessionStorage.setItem('logto:account-center:login-hint', 'before@example.test');
+      for (const key of tokenKeys) {
+        window.localStorage.setItem(key, 'of-an-earlier-user');
+      }
+      signIn.mockClear();
+      replaceState.mockClear();
+      handleAccountCenterRoute();
+    };
+
+    afterEach(() => {
+      window.localStorage.clear();
+    });
+
+    it('comes with a value that leaves the address at once, and nothing of before stays', () => {
+      load('#launch=launch-1');
+
+      expect(replaceState).toHaveBeenCalledTimes(1);
+      const address = replaceState.mock.calls[0]?.[2];
+      expect(address).toBe(
+        '/account/social/google-id?ui_locales=zh-CN&login_hint=other%40example.test'
+      );
+      expect(accountLinkGrant.get()).toBeUndefined();
+      expect(tokenKeys.map((key) => window.localStorage.getItem(key))).toEqual([null, null, null]);
+      expect(accountSession.getLoginHint()).toBeUndefined();
+      expect(accountLinkLaunch.use()).toBe('launch-1');
+      expect(accountLinkLaunch.use()).toBeUndefined();
+    });
+
+    it('goes on after the sign-in of the page, which brings no value', () => {
+      load('');
+
+      expect(replaceState).not.toHaveBeenCalled();
+      expect(accountLinkGrant.get()).toBe('grant-1');
+      expect(window.localStorage.getItem(tokenKeys[0] ?? '')).toBe('of-an-earlier-user');
+      // Nobody is suggested to the sign-in, whatever the address says
+      expect(accountSession.getLoginHint()).not.toBe('other@example.test');
+    });
+
+    it('is not known without the switch', () => {
+      Reflect.set(window, 'logtoSsr', { signInExperience: {} });
+      load('#launch=launch-1');
+
+      expect(replaceState).not.toHaveBeenCalled();
+      expect(accountLinkLaunch.has()).toBe(false);
+      expect(window.localStorage.getItem(tokenKeys[0] ?? '')).toBe('of-an-earlier-user');
+    });
+
+    it('is asked for before a sign-in: without a value nobody signs in here', () => {
+      window.sessionStorage.clear();
+      const { queryByText, getByRole } = open('/social/google-id', {}, false);
+
+      expect(queryByText('account_center.connect.start_again')).not.toBeNull();
+      expect(signIn).not.toHaveBeenCalled();
+      fireEvent.click(getByRole('button', { name: 'action.back' }));
+      expect(replace).toHaveBeenCalledWith(returnUrl);
+    });
+
+    it('is not read without a value, also when somebody is signed in here', () => {
+      window.sessionStorage.clear();
+      const { queryByText } = open('/social/google-id');
+
+      expect(queryByText('account_center.connect.start_again')).not.toBeNull();
+      expect(queryByText(/example\.test/)).toBeNull();
+      expect(getUserInfo).not.toHaveBeenCalled();
+      expect(redeemAccountLinkLaunch).not.toHaveBeenCalled();
+    });
+
+    it('is handed in once, and read only with the grant for it', async () => {
+      load('#launch=launch-1');
+      jest.mocked(getUserInfo).mockImplementation(async () => {
+        expect(accountLinkGrant.get()).toBe('grant-2');
+        return mockUser;
+      });
+      const { findByRole } = open('/social/google-id');
+
+      await findByRole('button', { name: 'account_center.code_verification.send' });
+      expect(redeemAccountLinkLaunch).toHaveBeenCalledTimes(1);
+      expect(redeemAccountLinkLaunch).toHaveBeenCalledWith('token', 'launch-1');
+      expect(getUserInfo).toHaveBeenCalledTimes(1);
+      expect(accountLinkLaunch.has()).toBe(false);
+    });
+
+    it.each([
+      ['user.account_link_start_again', 403, 'start_again'],
+      ['user.account_link_try_again', 503, 'try_again'],
+      ['constructor', 422, 'try_again'],
+    ])('stops when the value is refused: %s', async (code, status, words) => {
+      load('#launch=launch-1');
+      jest.mocked(redeemAccountLinkLaunch).mockRejectedValue(buildError(status, code, serverWords));
+      const { findByText, queryByText, queryByRole } = open('/social/google-id');
+
+      await findByText(`account_center.connect.${words}`);
+      expect(queryByText(serverWords)).toBeNull();
+      expect(queryByRole('button', { name: 'account_center.page.sign_out' })).toBeNull();
+      expect(getUserInfo).not.toHaveBeenCalled();
+      expect(accountLinkGrant.get()).toBeUndefined();
+    });
+
+    it('is another one than the user of this page: the way out is to sign out', async () => {
+      load('#launch=launch-1');
+      jest
+        .mocked(redeemAccountLinkLaunch)
+        .mockRejectedValue(buildError(403, 'user.account_link_other_user', serverWords));
+      const { findByText, queryByText, getAllByRole, getByRole } = open('/social/google-id');
+
+      await findByText('account_center.connect.other_user');
+      // No address of anybody, and no other way
+      expect(queryByText(/example\.test/)).toBeNull();
+      expect(getAllByRole('button')).toHaveLength(1);
+      expect(getUserInfo).not.toHaveBeenCalled();
+      fireEvent.click(getByRole('button', { name: 'account_center.page.sign_out' }));
+      expect(signOut).toHaveBeenCalledWith(returnUrl);
+    });
   });
 
   it('never takes the address to return to from the URL', () => {
@@ -241,10 +380,11 @@ describe('the account center with ACCOUNT_LINK_ONLY', () => {
       authorizationUri: 'https://provider.example.test',
       expiresAt,
     });
-    const { getByRole, findAllByRole } = open('/social/google-id');
+    const { findByRole, findAllByRole } = open('/social/google-id');
+    const send = await findByRole('button', { name: 'account_center.code_verification.send' });
     expect(sendEmailVerificationCode).not.toHaveBeenCalled();
 
-    fireEvent.click(getByRole('button', { name: 'account_center.code_verification.send' }));
+    fireEvent.click(send);
     const [first] = await findAllByRole('spinbutton');
     expect(sendEmailVerificationCode).toHaveBeenCalledWith('token', email);
     expect(createSocialVerification).not.toHaveBeenCalled();
@@ -335,8 +475,10 @@ describe('the account center with ACCOUNT_LINK_ONLY', () => {
           .mocked(sendEmailVerificationCode)
           .mockRejectedValueOnce(buildError(503, code, serverWords));
         const setToast = jest.fn();
-        const { getByRole } = open('/social/google-id', { setToast });
-        fireEvent.click(getByRole('button', { name: 'account_center.code_verification.send' }));
+        const { findByRole } = open('/social/google-id', { setToast });
+        fireEvent.click(
+          await findByRole('button', { name: 'account_center.code_verification.send' })
+        );
 
         await waitFor(() => {
           expect(setToast).toHaveBeenCalledWith('account_center.connect.try_again');
@@ -359,8 +501,10 @@ describe('the account center with ACCOUNT_LINK_ONLY', () => {
             .mockResolvedValueOnce({ verificationRecordId: 'code-record', expiresAt })
             .mockRejectedValueOnce(buildError(429, code, serverWords));
           const setToast = jest.fn();
-          const { getByRole, findAllByRole } = open('/social/google-id', { setToast });
-          fireEvent.click(getByRole('button', { name: 'account_center.code_verification.send' }));
+          const { getByRole, findByRole, findAllByRole } = open('/social/google-id', { setToast });
+          fireEvent.click(
+            await findByRole('button', { name: 'account_center.code_verification.send' })
+          );
           await findAllByRole('spinbutton');
           act(() => {
             jest.advanceTimersByTime(61_000);
@@ -383,8 +527,10 @@ describe('the account center with ACCOUNT_LINK_ONLY', () => {
         .mocked(sendEmailVerificationCode)
         .mockRejectedValueOnce(buildError(401, 'auth.unauthorized', serverWords));
       const setToast = jest.fn();
-      const { getByRole, findByText } = open('/social/google-id', { setToast });
-      fireEvent.click(getByRole('button', { name: 'account_center.code_verification.send' }));
+      const { findByRole, findByText } = open('/social/google-id', { setToast });
+      fireEvent.click(
+        await findByRole('button', { name: 'account_center.code_verification.send' })
+      );
 
       await findByText('error.invalid_session');
       expect(setToast).not.toHaveBeenCalled();
@@ -509,6 +655,7 @@ describe('the account center with ACCOUNT_LINK_ONLY', () => {
     it.each<[number, string, string]>([
       [503, 'user.account_link_try_again', 'account_center.connect.try_again'],
       [403, 'user.account_link_expired', 'account_center.connect.expired'],
+      [403, 'user.account_link_start_again', 'account_center.connect.start_again'],
       [422, 'user.account_link_refused', 'account_center.connect.refused'],
       ...unknownCodes.map((code): [number, string, string] => [
         422,

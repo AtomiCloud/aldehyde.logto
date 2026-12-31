@@ -77,7 +77,9 @@ const user = {
     'Bu işlem çok uzun sürdü veya yeniden başlatıldı. Hiçbir şey değişmedi. Lütfen baştan başlayın.',
   account_link_try_again: 'Şu anda bağlayamadık. Hiçbir şey değişmedi. Tekrar deneyin.',
   account_link_event_unknown: 'Bu kullanıcı için böyle bir hesap bağlama olayı yok.',
-  account_link_event_state_mismatch: 'Hesap bağlama olayı bu durumda değil.',
+  account_link_start_again: 'Lütfen baştan başlayın. Hiçbir şey değişmedi.',
+  account_link_other_user: 'Burada başka bir hesapla oturum açılmış. Hiçbir şey değişmedi.',
+  account_link_round_over: 'Bu tur artık geçerli değil.',
 };
 
 export default Object.freeze(user);

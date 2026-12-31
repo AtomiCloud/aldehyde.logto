@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- Locale catalog mirrors the complete Account Center phrase schema. */
 const account_center = {
   home: {
     title: 'الصفحة غير موجودة',
@@ -171,6 +172,8 @@ const account_center = {
     refused: 'لا يمكن ربط حساب {{connector}} هذا. لم يتغير شيء. راسل فريق الدعم.',
     expired: 'استغرق هذا وقتًا طويلاً أو بدأ من جديد. لم يتغير شيء. يرجى البدء من جديد.',
     try_again: 'تعذر الربط الآن. لم يتغير شيء. حاول مرة أخرى.',
+    start_again: 'يرجى البدء من جديد من ملفك الشخصي. لم يتغير شيء.',
+    other_user: 'تم تسجيل الدخول هنا بحساب آخر. لم يتغير شيء.',
   },
   password: {
     title: 'تعيين كلمة المرور',
@@ -299,3 +302,4 @@ const account_center = {
 };
 
 export default Object.freeze(account_center);
+/* eslint-enable max-lines */

@@ -1,4 +1,5 @@
 /* eslint-disable max-lines -- every request of the attempt against the real user router */
+/* eslint-disable no-await-in-loop -- one request after the other */
 import { TemplateType } from '@logto/connector-kit';
 import { UserScope } from '@logto/core-kit';
 import {
@@ -14,6 +15,7 @@ import {
   type User,
 } from '@logto/schemas';
 import { createMockUtils } from '@logto/shared/esm';
+import { type Nullable } from '@silverhand/essentials';
 import Koa from 'koa';
 import { Provider } from 'oidc-provider';
 import Sinon from 'sinon';
@@ -32,11 +34,8 @@ import { MockTenant, type Partial2 } from '#src/test-utils/tenant.js';
 import type { UserRouter } from '../types.js';
 
 const { jest } = import.meta;
-const { mockEsm, mockEsmWithActual } = createMockUtils(jest);
+const { mockEsmWithActual } = createMockUtils(jest);
 
-const { sendAccountLinkNotice } = mockEsm('#src/libraries/account-link-notice.js', () => ({
-  sendAccountLinkNotice: jest.fn(),
-}));
 const { assertFirstPartyClient } = await mockEsmWithActual(
   '#src/utils/assert-first-party-client.js',
   () => ({ assertFirstPartyClient: jest.fn(), isFirstPartyClient: jest.fn(async () => true) })
@@ -46,12 +45,17 @@ const { createRouters } = await import('../init.js');
 
 const config = {
   target: 'google',
-  notice: { url: 'http://notice.example.test', key: 'k'.repeat(32) },
+  applicationId: 'website-app',
   returnUrl: 'https://app.example.test/profile',
 };
 const email = 'somebody@example.test';
 const user: User = { ...mockUser, primaryEmail: email, identities: {}, customData: {} };
-const owner = { userId: user.id, sessionUid: 'session-1', target: 'google' };
+const owner = {
+  userId: user.id,
+  sessionUid: 'session-1',
+  target: 'google',
+  launchId: 'launch-1',
+};
 const attempt: AccountLinkAttempt = {
   tenantId: 'fake_tenant',
   id: 'event-1',
@@ -62,7 +66,7 @@ const attempt: AccountLinkAttempt = {
   socialVerificationId: null,
   socialVerifiedAt: null,
   createdAt: Date.now(),
-  noticeAt: null,
+  noticeEmail: null,
   committedAt: null,
   acknowledgedAt: null,
 };
@@ -72,6 +76,8 @@ const withRedirect = { ...withCode, socialVerificationId: 'social-record' };
 const ready = { ...withRedirect, socialVerifiedAt: Date.now() };
 const expired = { status: 403, body: { code: 'user.account_link_expired' } };
 const forbidden = { status: 403, body: { code: 'auth.forbidden' } };
+const startAgain = { status: 403, body: { code: 'user.account_link_start_again' } };
+const tryAgain = { status: 503, body: { code: 'user.account_link_try_again' } };
 
 const codeData = {
   type: VerificationType.EmailVerificationCode,
@@ -97,11 +103,20 @@ const records: Record<string, JsonObject> = {
   'record-with-tokens': { ...socialData, socialUserInfo, encryptedTokenSet },
 };
 
+type Redeemed = Awaited<ReturnType<Queries['accountLinkLaunches']['redeem']>>;
+
 const accessToken = {
   accountId: user.id,
-  clientId: 'client',
+  clientId: 'account-center',
   sessionUid: 'session-1',
-  scopes: new Set(['openid', UserScope.Identities, UserScope.Email]),
+  // The page asks for no more, so no token of it tells an address
+  scopes: new Set(['openid', UserScope.Identities]),
+};
+/** The token of the application's own session. */
+const websiteToken = {
+  ...accessToken,
+  clientId: config.applicationId,
+  sessionUid: 'website-session',
 };
 const provider = new Provider('https://logto.test');
 const findToken = jest.fn(async (): Promise<Partial<typeof accessToken>> => accessToken);
@@ -128,7 +143,6 @@ const attempts = {
   setCodeVerified: jest.fn(),
   startSocial: jest.fn(),
   setSocialVerified: jest.fn(),
-  setNoticed: jest.fn(),
   commit: jest.fn(
     async (_: {
       readIdentity: (proofs: { code: JsonObject; social: JsonObject; email: string }) => Identity;
@@ -136,6 +150,20 @@ const attempts = {
   ),
   cleanUp: jest.fn(),
 };
+const launches = {
+  create: jest.fn(async (..._: unknown[]) => 'made-up-launch'),
+  redeem: jest.fn(
+    async (..._: unknown[]): Promise<Redeemed> => ({
+      result: 'granted',
+      grant: 'made-up-grant',
+      expiresAt: Date.UTC(2020, 1, 2, 3, 4, 5),
+    })
+  ),
+  findIdByGrant: jest.fn(
+    async (grant: string): Promise<Nullable<string>> => (grant === 'grant-1' ? 'launch-1' : null)
+  ),
+};
+const isGateOpen = jest.fn(async () => true);
 const connector = (target: string, type = ConnectorType.Social, id = 'google') => ({
   type,
   metadata: { id: 'google-universal', target },
@@ -164,6 +192,8 @@ const createUserRouter = (accountLink?: typeof config, tenantId = defaultTenantI
         getMaximumAuthenticationAgeInSeconds: async () => 600,
       },
       accountLinkAttempts: attempts,
+      accountLinkLaunches: launches,
+      accountLinkGates: { isOpen: isGateOpen },
       signInExperiences: { findDefaultSignInExperience: async () => mockSignInExperience },
       verificationRecords: {
         findActiveVerificationRecordById: async (id: string) =>
@@ -197,10 +227,22 @@ const createRequest = (router: ReturnType<typeof createUserRouter>) => {
 const userRequest = createRequest(createUserRouter(config));
 
 type Answer = { status: number; body: Record<string, string> };
-const send = async (method: 'get' | 'post', path: string, body?: JsonObject): Promise<Answer> => {
-  const pending = userRequest[method](path).set('authorization', 'Bearer token');
+const send = async (
+  method: 'get' | 'post',
+  path: string,
+  body?: JsonObject,
+  grant = 'grant-1'
+): Promise<Answer> => {
+  const pending = userRequest[method](path)
+    .set('authorization', 'Bearer token')
+    .set('account-link-grant', grant);
   return body ? pending.send(body) : pending;
 };
+const launchPath = '/my-account/link-launches';
+const askForLaunch = async (body?: JsonObject) =>
+  send('post', launchPath, body ?? { purpose: 'google' }, '');
+const redeem = async (body?: JsonObject) =>
+  send('post', `${launchPath}/redeem`, body ?? { launch: 'launch-value' }, '');
 const steps = {
   sendCode: async (body: JsonObject = {}) =>
     send('post', '/verifications/verification-code', {
@@ -236,13 +278,12 @@ const listRequests = (router: ReturnType<typeof createUserRouter>) => [
     )
   ),
 ];
-const expectNothingSent = () => {
-  expect(attempts.setNoticed).not.toHaveBeenCalled();
-  expect(sendAccountLinkNotice).not.toHaveBeenCalled();
+const expectNothingWritten = () => {
   expect(attempts.commit).not.toHaveBeenCalled();
   expect(updateUserById).not.toHaveBeenCalled();
 };
-const allowed = [
+/** Only with the grant of a hand-over. */
+const granted = [
   'GET /my-account',
   'POST /my-account/identities',
   'POST /verifications/social',
@@ -250,6 +291,8 @@ const allowed = [
   'POST /verifications/verification-code',
   'POST /verifications/verification-code/verify',
 ];
+const handOver = [`POST ${launchPath}`, `POST ${launchPath}/redeem`];
+const allowed = [...granted, ...handOver].slice().sort();
 
 describe('the user APIs with ACCOUNT_LINK_ONLY', () => {
   beforeAll(() => {
@@ -267,7 +310,7 @@ describe('the user APIs with ACCOUNT_LINK_ONLY', () => {
     findUserById.mockReset().mockResolvedValue(user);
     findToken.mockReset().mockResolvedValue(accessToken);
     hasUserWithIdentity.mockReset().mockResolvedValue(false);
-    sendAccountLinkNotice.mockReset();
+    isGateOpen.mockReset().mockResolvedValue(true);
   });
 
   describe('the list', () => {
@@ -313,11 +356,71 @@ describe('the user APIs with ACCOUNT_LINK_ONLY', () => {
       }
     );
 
-    it('lets everybody but the test account read the own account', async () => {
-      await expect(send('get', '/my-account')).resolves.toMatchObject({
-        status: 200,
-        body: { primaryEmail: email },
+    it.each(allowed)('takes only the application that it is for: %s', async (line) => {
+      const [method, path = ''] = line.split(' ');
+      const isForWebsite = line === `POST ${launchPath}`;
+
+      for (const clientId of ['third', isForWebsite ? 'account-center' : config.applicationId]) {
+        findToken.mockResolvedValueOnce({ ...accessToken, clientId });
+        await expect(send(method === 'GET' ? 'get' : 'post', path, {})).resolves.toMatchObject(
+          forbidden
+        );
+      }
+      expect(launches.create).not.toHaveBeenCalled();
+      expect(launches.redeem).not.toHaveBeenCalled();
+      expect(launches.findIdByGrant).not.toHaveBeenCalled();
+      expect(attempts.findOpen).not.toHaveBeenCalled();
+    });
+
+    it.each(granted)(
+      'needs the grant of the hand-over, whatever else is there: %s',
+      async (line) => {
+        const [method, path = ''] = line.split(' ');
+        const verb = method === 'GET' ? 'get' : 'post';
+
+        for (const grant of ['', 'grant-of-another-hand-over']) {
+          const answer = await send(verb, path, verb === 'post' ? {} : undefined, grant);
+          expect({ status: answer.status, body: { code: answer.body.code } }).toEqual(startAgain);
+          expect(JSON.stringify(answer.body)).not.toMatch(/example\.test/);
+        }
+        findToken.mockResolvedValueOnce({ ...accessToken, sessionUid: undefined });
+        await expect(send(verb, path)).resolves.toMatchObject(startAgain);
+
+        // This user in this session, nothing the request says
+        expect(launches.findIdByGrant.mock.calls).toEqual([
+          ['grant-of-another-hand-over', { userId: user.id, sessionUid: 'session-1' }],
+        ]);
+        expect(attempts.findOpen).not.toHaveBeenCalled();
+        expect(passcodes.sendPasscode).not.toHaveBeenCalled();
+      }
+    );
+
+    it('tells the page who it is, with a token that tells nothing', async () => {
+      findUserById.mockResolvedValue({
+        ...user,
+        identities: {
+          google: { userId: 'sub-1', details: { email: 'other@example.test' } },
+          github: { userId: 'hub' },
+        },
       });
+      const answer = await userRequest
+        .get('/my-account')
+        .set('authorization', 'Bearer token')
+        .set('account-link-grant', 'grant-1');
+
+      expect(answer.status).toBe(200);
+      expect(answer.body).toEqual({
+        id: user.id,
+        primaryEmail: email,
+        identities: { google: { userId: 'sub-1' } },
+      });
+      expect(answer.headers['cache-control']).toBe('no-store');
+    });
+
+    it('tells it without an address and without Google', async () => {
+      findUserById.mockResolvedValue({ ...user, primaryEmail: null });
+      const { body } = await send('get', '/my-account');
+      expect(body).toEqual({ id: user.id, identities: {} });
     });
 
     it.each(allowed)('answers 403 to the test account: %s', async (line) => {
@@ -346,7 +449,7 @@ describe('the user APIs with ACCOUNT_LINK_ONLY', () => {
       expect(findUserById).not.toHaveBeenCalled();
       expect(attempts.start).not.toHaveBeenCalled();
       expect(attempts.findOpen).not.toHaveBeenCalled();
-      expectNothingSent();
+      expectNothingWritten();
     });
 
     it('is not there without the switch, and the APIs are those of upstream', async () => {
@@ -360,8 +463,82 @@ describe('the user APIs with ACCOUNT_LINK_ONLY', () => {
         code: 'account_center.field_not_enabled',
       });
       expect(listRequests(createUserRouter(config)).slice().sort()).toEqual(
-        listRequests(upstream).slice().sort()
+        [...listRequests(upstream), ...handOver].slice().sort()
       );
+    });
+  });
+
+  describe('the hand-over', () => {
+    it('gives the application a value for its own user, and no cache keeps it', async () => {
+      findToken.mockResolvedValueOnce(websiteToken);
+      const answer = await userRequest
+        .post(launchPath)
+        .set('authorization', 'Bearer token')
+        .send({ purpose: 'google' });
+
+      expect(answer.status).toBe(201);
+      expect(answer.body).toEqual({ launch: 'made-up-launch' });
+      expect(answer.headers['cache-control']).toBe('no-store');
+      expect(launches.create).toHaveBeenCalledWith(user.id, 'google');
+    });
+
+    it('gives no value for something else, without a living token or with the gate closed', async () => {
+      findToken.mockResolvedValue(websiteToken);
+      const bodies: JsonObject[] = [{}, { purpose: 'github' }, { purpose: 'Google' }];
+      for (const body of bodies) {
+        await expect(askForLaunch(body)).resolves.toMatchObject({ status: 400 });
+      }
+      isGateOpen.mockResolvedValueOnce(false);
+      await expect(askForLaunch()).resolves.toMatchObject(tryAgain);
+      await expect(userRequest.post(launchPath).send({ purpose: 'google' })).resolves.toMatchObject(
+        {
+          status: 401,
+        }
+      );
+      expect(launches.create).not.toHaveBeenCalled();
+    });
+
+    it('gives the page its grant for the value, and no cache keeps it', async () => {
+      const answer = await userRequest
+        .post(`${launchPath}/redeem`)
+        .set('authorization', 'Bearer token')
+        .send({ launch: 'launch-value' });
+
+      expect(answer.status).toBe(200);
+      expect(answer.body).toEqual({
+        grant: 'made-up-grant',
+        expiresAt: '2020-02-02T03:04:05.000Z',
+      });
+      expect(answer.headers['cache-control']).toBe('no-store');
+      expect(launches.redeem).toHaveBeenCalledWith({
+        userId: user.id,
+        sessionUid: 'session-1',
+        target: 'google',
+        launch: 'launch-value',
+      });
+    });
+
+    it.each<[Redeemed['result'], number, string]>([
+      ['other_user', 403, 'user.account_link_other_user'],
+      ['start_again', 403, 'user.account_link_start_again'],
+      ['closed', 503, 'user.account_link_try_again'],
+    ])('says %s without a word about an account', async (result, status, code) => {
+      launches.redeem.mockResolvedValueOnce({ result } as Redeemed);
+      const answer = await redeem();
+
+      expect({ status: answer.status, code: answer.body.code }).toEqual({ status, code });
+      expect(JSON.stringify(answer.body)).not.toMatch(/example\.test|grant|launch-value/);
+      expect(answer.body).not.toHaveProperty('data');
+    });
+
+    it('takes no value of another form, and none without a session', async () => {
+      const bodies: JsonObject[] = [{}, { launch: '' }, { launch: 'x'.repeat(65) }];
+      for (const body of bodies) {
+        await expect(redeem(body)).resolves.toMatchObject({ status: 400 });
+      }
+      findToken.mockResolvedValueOnce({ ...accessToken, sessionUid: undefined });
+      await expect(redeem()).resolves.toMatchObject(forbidden);
+      expect(launches.redeem).not.toHaveBeenCalled();
     });
   });
 
@@ -369,11 +546,6 @@ describe('the user APIs with ACCOUNT_LINK_ONLY', () => {
     const everyStep = Object.entries(steps).map(
       ([name, step]) => [name, async () => step()] as const
     );
-
-    it.each(everyStep)('%s needs a session', async (_, step) => {
-      findToken.mockResolvedValueOnce({ ...accessToken, sessionUid: undefined });
-      await expect(step()).resolves.toMatchObject(forbidden);
-    });
 
     it.each(everyStep)('%s needs an application of the tenant', async (_, step) => {
       assertFirstPartyClient.mockRejectedValueOnce(
@@ -400,7 +572,6 @@ describe('the user APIs with ACCOUNT_LINK_ONLY', () => {
     afterEach(() => {
       expect(attempts.start).not.toHaveBeenCalled();
       expect(attempts.commit).not.toHaveBeenCalled();
-      expect(sendAccountLinkNotice).not.toHaveBeenCalled();
     });
   });
 
@@ -453,6 +624,13 @@ describe('the user APIs with ACCOUNT_LINK_ONLY', () => {
       findUserById.mockResolvedValueOnce(without).mockResolvedValueOnce(without);
       await expect(steps.sendCode()).resolves.toMatchObject(forbidden);
       expect(passcodes.sendPasscode).not.toHaveBeenCalled();
+    });
+
+    it('does not go out while the gate is closed', async () => {
+      isGateOpen.mockResolvedValueOnce(false);
+      await expect(steps.sendCode()).resolves.toMatchObject(tryAgain);
+      expect(passcodes.createPasscode).not.toHaveBeenCalled();
+      expect(attempts.start).not.toHaveBeenCalled();
     });
 
     it('is checked for the record of the attempt only', async () => {
@@ -557,26 +735,16 @@ describe('the user APIs with ACCOUNT_LINK_ONLY', () => {
   });
 
   describe('the link', () => {
-    it('is noted, announced and written, in this order, and not by the API of upstream', async () => {
+    it('is written with the grant of this request, and not by the API of upstream', async () => {
       attempts.findOpen.mockResolvedValueOnce(ready);
       await expect(steps.link()).resolves.toMatchObject({ status: 204 });
 
-      expect(attempts.setNoticed).toHaveBeenCalledWith('event-1', 'social-record');
-      expect(sendAccountLinkNotice).toHaveBeenCalledWith(
-        config.notice,
-        { eventId: 'event-1', userId: user.id, way: 'google', email },
-        expect.anything()
-      );
       expect(attempts.commit).toHaveBeenCalledWith({
         ...owner,
         id: 'event-1',
         socialVerificationId: 'social-record',
         readIdentity: expect.any(Function) as unknown,
       });
-      const order = [attempts.setNoticed, sendAccountLinkNotice, attempts.commit].map(
-        ({ mock }) => mock.invocationCallOrder[0] ?? 0
-      );
-      expect(order).toEqual(order.slice().sort((one, other) => one - other));
       expect(updateUserById).not.toHaveBeenCalled();
     });
 
@@ -608,17 +776,16 @@ describe('the user APIs with ACCOUNT_LINK_ONLY', () => {
       expect(attempts.cleanUp).toHaveBeenCalledTimes(1);
     });
 
-    it('is not written when the notice was not accepted', async () => {
-      attempts.findOpen.mockResolvedValueOnce(ready);
-      sendAccountLinkNotice.mockRejectedValueOnce(
+    it('keeps no tokens when the write is refused', async () => {
+      attempts.findOpen.mockResolvedValueOnce({
+        ...ready,
+        socialVerificationId: 'record-with-tokens',
+      });
+      attempts.commit.mockRejectedValueOnce(
         new RequestError({ code: 'user.account_link_try_again', status: 503 })
       );
-      await expect(steps.link()).resolves.toMatchObject({
-        status: 503,
-        body: { code: 'user.account_link_try_again' },
-      });
-      expect(attempts.setNoticed).toHaveBeenCalledTimes(1);
-      expect(attempts.commit).not.toHaveBeenCalled();
+      await expect(steps.link('record-with-tokens')).resolves.toMatchObject(tryAgain);
+      expect(upsertSocialTokenSetSecret).not.toHaveBeenCalled();
       expect(updateUserById).not.toHaveBeenCalled();
     });
 
@@ -636,7 +803,7 @@ describe('the user APIs with ACCOUNT_LINK_ONLY', () => {
       });
       attempts.findOpen.mockResolvedValueOnce(present);
       await expect(steps.link(id)).resolves.toMatchObject(expired);
-      expectNothingSent();
+      expectNothingWritten();
     });
 
     it.each<[string, Partial<User>, string, number]>([
@@ -652,14 +819,14 @@ describe('the user APIs with ACCOUNT_LINK_ONLY', () => {
         'user.social_provider_already_linked',
         422,
       ],
-    ])('is refused before the notice when the user %s', async (_, change, code, status) => {
+    ])('is refused before the write when the user %s', async (_, change, code, status) => {
       attempts.findOpen.mockResolvedValueOnce(ready);
       findUserById.mockResolvedValueOnce(user).mockResolvedValueOnce({ ...user, ...change });
       await expect(steps.link()).resolves.toMatchObject({ status, body: { code } });
-      expectNothingSent();
+      expectNothingWritten();
     });
 
-    it('is refused before the notice when the Google account opens another user', async () => {
+    it('is refused before the write when the Google account opens another user', async () => {
       attempts.findOpen.mockResolvedValueOnce(ready);
       hasUserWithIdentity.mockResolvedValueOnce(true);
       const { status, body } = await steps.link();
@@ -669,7 +836,7 @@ describe('the user APIs with ACCOUNT_LINK_ONLY', () => {
         message: "This Google account can't be connected. Nothing was changed. Write to support.",
       });
       expect(JSON.stringify(body)).not.toMatch(/sub-1|example\.test/);
-      expectNothingSent();
+      expectNothingWritten();
     });
 
     it('takes the account only from two good proofs', async () => {
@@ -693,4 +860,5 @@ describe('the user APIs with ACCOUNT_LINK_ONLY', () => {
     });
   });
 });
+/* eslint-enable no-await-in-loop */
 /* eslint-enable max-lines */

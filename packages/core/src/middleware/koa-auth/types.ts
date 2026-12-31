@@ -18,6 +18,11 @@ type Auth = {
    */
   sessionUid?: string;
   /**
+   * AtomiCloud fork: the hand-over whose grant this request carries, set by `koaAccountLinkOnly` after
+   * it has checked that grant for this user and this session.
+   */
+  accountLinkLaunchId?: string;
+  /**
    * Whether the access token was issued to a first-party application, set with
    * {@link Auth.identityVerified} by `koaOidcAuth`; `undefined` when it did not evaluate the OIDC
    * authentication context (OIDC step-up authentication is off). A third-party caller never gains

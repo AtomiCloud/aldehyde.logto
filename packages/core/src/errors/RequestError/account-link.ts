@@ -20,10 +20,18 @@ export const buildAccountLinkExpiredError = () =>
 export const buildAccountLinkTryAgainError = () =>
   new RequestError({ code: 'user.account_link_try_again', status: 503 });
 
-/** For the receiver of the notice: there is no such attempt of this user in this tenant. */
+/** No grant, or one that does not count here: the user has to come from the application again. */
+export const buildAccountLinkStartAgainError = () =>
+  new RequestError({ code: 'user.account_link_start_again', status: 403 });
+
+/** The application handed over another user than the one of this session. */
+export const buildAccountLinkOtherUserError = () =>
+  new RequestError({ code: 'user.account_link_other_user', status: 403 });
+
+/** For the receiver of the events: there is no such link in this tenant. */
 export const buildAccountLinkEventUnknownError = () =>
   new RequestError({ code: 'user.account_link_event_unknown', status: 404 });
 
-/** For the receiver of the notice: it acknowledged a state that the attempt does not have. */
-export const buildAccountLinkEventStateError = () =>
-  new RequestError({ code: 'user.account_link_event_state_mismatch', status: 409 });
+/** For the receiver of the events: a later round has begun, the gate was closed, or it took too long. */
+export const buildAccountLinkRoundOverError = () =>
+  new RequestError({ code: 'user.account_link_round_over', status: 409 });

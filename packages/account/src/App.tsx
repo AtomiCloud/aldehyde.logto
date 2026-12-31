@@ -305,18 +305,22 @@ const App = () => (
         endpoint: window.location.origin,
         appId: accountCenterApplicationId,
         includeReservedScopes: false,
-        scopes: [
-          ReservedScope.OpenId,
-          UserScope.Profile,
-          UserScope.Email,
-          UserScope.Phone,
-          UserScope.Address,
-          UserScope.Identities,
-          UserScope.CustomData,
-          UserScope.Sessions,
-          UserScope.TrustedDevices,
-          UserScope.PersonalAccessTokens,
-        ],
+        // AtomiCloud fork: with `ACCOUNT_LINK_ONLY` the tokens tell nothing of the user, because the
+        // page gets them before it knows that this is the user who was handed over
+        scopes: getAccountLink()
+          ? [ReservedScope.OpenId, UserScope.Identities]
+          : [
+              ReservedScope.OpenId,
+              UserScope.Profile,
+              UserScope.Email,
+              UserScope.Phone,
+              UserScope.Address,
+              UserScope.Identities,
+              UserScope.CustomData,
+              UserScope.Sessions,
+              UserScope.TrustedDevices,
+              UserScope.PersonalAccessTokens,
+            ],
       }}
     >
       <LoadingContextProvider>

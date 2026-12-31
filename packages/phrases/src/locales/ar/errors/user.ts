@@ -76,7 +76,9 @@ const user = {
   account_link_expired: 'استغرق هذا وقتًا طويلاً أو بدأ من جديد. لم يتغير شيء. يرجى البدء من جديد.',
   account_link_try_again: 'تعذر الربط الآن. لم يتغير شيء. حاول مرة أخرى.',
   account_link_event_unknown: 'لا يوجد حدث ربط حساب كهذا لهذا المستخدم.',
-  account_link_event_state_mismatch: 'حدث ربط الحساب ليس في هذه الحالة.',
+  account_link_start_again: 'يرجى البدء من جديد من البداية. لم يتغير شيء.',
+  account_link_other_user: 'تم تسجيل الدخول هنا بحساب آخر. لم يتغير شيء.',
+  account_link_round_over: 'لم تعد هذه الجولة سارية.',
 };
 
 export default Object.freeze(user);

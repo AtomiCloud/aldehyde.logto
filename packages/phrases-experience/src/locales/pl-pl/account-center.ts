@@ -181,6 +181,8 @@ const account_center = {
     expired:
       'Trwało to zbyt długo lub zaczęto od nowa. Nic nie zostało zmienione. Zacznij od nowa.',
     try_again: 'Nie udało się teraz połączyć konta. Nic nie zostało zmienione. Spróbuj ponownie.',
+    start_again: 'Zacznij jeszcze raz ze swojego profilu. Nic nie zostało zmienione.',
+    other_user: 'Zalogowane jest tu inne konto. Nic nie zostało zmienione.',
   },
   password: {
     title: 'Ustaw hasło',

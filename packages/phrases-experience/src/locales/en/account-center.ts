@@ -178,6 +178,8 @@ const account_center = {
       "This {{connector}} account can't be connected. Nothing was changed. Write to support.",
     expired: 'This took too long or was started again. Nothing was changed. Please start again.',
     try_again: 'We could not connect it just now. Nothing was changed. Try again.',
+    start_again: 'Please start again from your profile. Nothing was changed.',
+    other_user: 'Another account is signed in here. Nothing was changed.',
   },
   password: {
     title: 'Set password',

@@ -17,7 +17,8 @@ if [[ "${1:-}" != "--built" ]]; then
   pnpm --filter "@logto/core^..." build
 fi
 pnpm --filter @logto/core exec eslint --ext .ts src/queries src/utils src/errors src/middleware src/index.ts \
-  src/libraries/account-link-notice.ts src/libraries/account-link-notice.test.ts src/routes/account-link src/routes/admin-user src/routes/init.ts
+  src/oidc/adapter.ts src/oidc/adapter.test.ts src/routes/account-link src/routes/account-link-management.ts \
+  src/routes/account-link-management.test.ts src/routes/admin-user src/routes/init.ts
 pnpm --filter @logto/schemas exec eslint --ext .ts src alterations/1.47.0-17963471*
 pnpm --filter @logto/account exec eslint --ext .ts,.tsx src
 pnpm --filter @logto/account exec tsc --noEmit
@@ -36,20 +37,37 @@ last_of_upstream=1796347176
 schema >"${work}/seeded"
 alteration rollback-to-timestamp "${last_of_upstream}"
 schema >"${work}/down"
-grep -qE 'account_link_attempts|users__identities_google' "${work}/down" && { echo "FAIL: the way back left something"; exit 1; }
+grep -qE 'account_link_|users__identities_google' "${work}/down" && { echo "FAIL: the way back left something"; exit 1; }
 alteration deploy 1.47.0
 schema >"${work}/up"
 diff "${work}/seeded" "${work}/up" || { echo "FAIL: the migrated schema is not the seeded one"; exit 1; }
 echo "GOOD: the migration goes down and up"
+# Attempts of the version before: no hand-over started them, so none of them can go on, and none may be in the way
+psql_q() { docker exec "${container}" psql -qAtU postgres logto -c "$1"; }
+last_before_gate=1796347178
+alteration rollback-to-timestamp "${last_before_gate}"
+psql_q "insert into users (tenant_id, id, primary_email) values ('default', 'link-before', 'before@example.test')"
+old="insert into account_link_attempts (tenant_id, id, user_id, session_uid, target, email, code_verification_id"
+psql_q "${old}) values ('default', 'before-open', 'link-before', 'one', 'google', 'before@example.test', 'c1')"
+written="now(), now(), now(), now()"
+psql_q "${old}, notice_at, code_verified_at, social_verified_at, committed_at) values ('default', 'before-link', 'link-before', 'two', 'google', null, 'c2', ${written})"
+psql_q "${old}, notice_at, code_verified_at, social_verified_at, committed_at, acknowledged_at) values ('default', 'before-done', 'link-before', 'three', 'google', null, 'c3', ${written}, now())"
+alteration deploy 1.47.0
+[[ "$(psql_q "select string_agg(id || ':' || coalesce(notice_email, '-'), ' ' order by id) from account_link_attempts")" == "before-done:- before-link:before@example.test" ]] ||
+  { echo "FAIL: the attempts of the version before"; psql_q "select * from account_link_attempts"; exit 1; }
+schema | diff "${work}/seeded" - || { echo "FAIL: with rows, the migrated schema is not the seeded one"; exit 1; }
+psql_q "delete from users where id = 'link-before'"
+echo "GOOD: attempts of the version before are over, its links stay"
 bash fork/harness/connect-google/index-build.sh --built
 
 cd packages/core
 export NODE_OPTIONS="--experimental-vm-modules --max_old_space_size=4096"
 pnpm exec jest --runInBand build/queries/user build/errors build/middleware build/utils/account-link \
-  build/libraries build/routes
+  build/libraries build/routes build/oidc/adapter
 export ACCOUNT_LINK_TEST_DB_URL="${db}"
 database_test="build/queries/account-link-attempts.database.test.js"
-pnpm exec jest --runInBand "${database_test}"
+launch_test="build/queries/account-link-launches.database.test.js"
+pnpm exec jest --runInBand "${database_test}" "${launch_test}"
 # Postgres writes a refused row into its log: the digest of the key, never the ID that the service sent
 docker logs "${container}" >"${work}/log" 2>&1
 grep -qE 'DETAIL: +Key \(tenant_id, sha256' "${work}/log" || { echo "FAIL: no refused write in the log of Postgres, so it proves nothing"; exit 1; }

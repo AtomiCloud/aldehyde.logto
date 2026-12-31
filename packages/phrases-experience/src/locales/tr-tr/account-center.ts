@@ -180,6 +180,8 @@ const account_center = {
     expired:
       'Bu işlem çok uzun sürdü veya yeniden başlatıldı. Hiçbir şey değişmedi. Lütfen baştan başlayın.',
     try_again: 'Şu anda bağlayamadık. Hiçbir şey değişmedi. Tekrar deneyin.',
+    start_again: 'Lütfen profilinizden yeniden başlayın. Hiçbir şey değişmedi.',
+    other_user: 'Burada başka bir hesapla oturum açılmış. Hiçbir şey değişmedi.',
   },
   password: {
     title: 'Şifreyi ayarla',

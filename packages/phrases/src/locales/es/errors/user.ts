@@ -86,7 +86,9 @@ const user = {
   account_link_try_again:
     'No hemos podido conectarla ahora. No se ha cambiado nada. Inténtalo de nuevo.',
   account_link_event_unknown: 'No existe ese evento de vinculación de cuenta para este usuario.',
-  account_link_event_state_mismatch: 'El evento de vinculación de cuenta no está en este estado.',
+  account_link_start_again: 'Vuelve a empezar desde el principio. No se ha cambiado nada.',
+  account_link_other_user: 'Aquí hay otra cuenta con la sesión iniciada. No se ha cambiado nada.',
+  account_link_round_over: 'Esta ronda ya no cuenta.',
 };
 
 export default Object.freeze(user);

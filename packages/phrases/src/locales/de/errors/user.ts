@@ -87,7 +87,9 @@ const user = {
   account_link_try_again:
     'Die Verbindung ist gerade nicht möglich. Es wurde nichts geändert. Versuchen Sie es erneut.',
   account_link_event_unknown: 'Für diesen Benutzer gibt es kein solches Kontoverknüpfungsereignis.',
-  account_link_event_state_mismatch: 'Das Kontoverknüpfungsereignis hat nicht diesen Status.',
+  account_link_start_again: 'Bitte beginnen Sie noch einmal von vorn. Es wurde nichts geändert.',
+  account_link_other_user: 'Hier ist ein anderes Konto angemeldet. Es wurde nichts geändert.',
+  account_link_round_over: 'Diese Runde zählt nicht mehr.',
 };
 
 export default Object.freeze(user);

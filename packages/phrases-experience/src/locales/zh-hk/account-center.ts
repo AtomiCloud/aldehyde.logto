@@ -165,6 +165,8 @@ const account_center = {
     refused: '無法連接此 {{connector}} 帳戶。未作任何更改。請聯絡客服。',
     expired: '操作逾時或已重新開始。未作任何更改。請重新開始。',
     try_again: '暫時無法連接。未作任何更改。請重試。',
+    start_again: '請由您的個人資料頁重新開始。未作任何更改。',
+    other_user: '此處登入的是另一個帳戶。未作任何更改。',
   },
   password: {
     title: '設定密碼',

@@ -8,7 +8,7 @@ import {
   demoAppApplicationId,
   deviceDemoAppApplicationId,
 } from '@logto/schemas';
-import { appendPath, tryThat, conditional } from '@silverhand/essentials';
+import { appendPath, tryThat, conditional, conditionalArray } from '@silverhand/essentials';
 import { addSeconds } from 'date-fns';
 import type { AdapterFactory, AllClientMetadata } from 'oidc-provider';
 import { errors } from 'oidc-provider';
@@ -17,6 +17,7 @@ import snakecaseKeys from 'snakecase-keys';
 import { EnvSet } from '#src/env-set/index.js';
 import { getTenantUrls } from '#src/env-set/utils.js';
 import type Queries from '#src/tenants/Queries.js';
+import { readAccountLinkConfig } from '#src/utils/account-link-config.js';
 
 import { appLevelAccessControlMetadataKey } from './application-access-control.js';
 import { shouldTreatAsCimdClient } from './cimd/index.js';
@@ -97,6 +98,7 @@ const buildDeviceDemoAppClientMetadata = (envSet: EnvSet): AllClientMetadata => 
 };
 
 const buildAccountCenterClientMetadata = (envSet: EnvSet): AllClientMetadata => {
+  const accountLink = readAccountLinkConfig(process.env);
   const urlStrings = getTenantUrls(envSet.tenantId, EnvSet.values, envSet.endpoint).map(
     (url) => appendPath(url, '/account').href
   );
@@ -106,7 +108,8 @@ const buildAccountCenterClientMetadata = (envSet: EnvSet): AllClientMetadata => 
     client_id: accountCenterApplicationId,
     client_name: 'Account Center',
     redirect_uris: urlStrings,
-    post_logout_redirect_uris: urlStrings,
+    // AtomiCloud fork: whoever is the wrong user signs out here and goes back to where the link starts
+    post_logout_redirect_uris: [...urlStrings, ...conditionalArray(accountLink?.returnUrl)],
     alwaysIssueRefreshToken: true,
   };
 };

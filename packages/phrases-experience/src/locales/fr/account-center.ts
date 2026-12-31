@@ -188,6 +188,8 @@ const account_center = {
     expired:
       "Cela a pris trop de temps ou a été recommencé. Rien n'a été modifié. Veuillez recommencer.",
     try_again: "Impossible de l'associer pour le moment. Rien n'a été modifié. Réessayez.",
+    start_again: "Veuillez recommencer depuis votre profil. Rien n'a été modifié.",
+    other_user: "Un autre compte est connecté ici. Rien n'a été modifié.",
   },
   password: {
     title: 'Définir le mot de passe',

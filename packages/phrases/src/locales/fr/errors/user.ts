@@ -89,7 +89,9 @@ const user = {
     "Impossible de l'associer pour le moment. Rien n'a été modifié. Réessayez.",
   account_link_event_unknown:
     "Cet événement d'association de compte n'existe pas pour cet utilisateur.",
-  account_link_event_state_mismatch: "L'événement d'association de compte n'est pas dans cet état.",
+  account_link_start_again: "Veuillez recommencer depuis le début. Rien n'a été modifié.",
+  account_link_other_user: "Un autre compte est connecté ici. Rien n'a été modifié.",
+  account_link_round_over: 'Ce cycle ne compte plus.',
 };
 
 export default Object.freeze(user);

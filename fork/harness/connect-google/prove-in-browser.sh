@@ -10,7 +10,6 @@ trap 'docker image rm "${image}" >/dev/null 2>&1 || true; rm -rf "${out}"' EXIT
 build=(docker buildx); docker buildx version >/dev/null 2>&1 || build=(nix --extra-experimental-features "nix-command flakes" run nixpkgs#docker-buildx --)
 "${build[@]}" build --load -q -t "${image}" "${here}/../../.." || exit 9
 
-key="made-up-key-for-the-stand-in-of-this-harness"
 starts=0
 refuses() {
   # It would wait for a database that is not there, so the time limit is a start
@@ -22,10 +21,10 @@ refuses() {
     echo "  FAIL starts, or for another reason (exit ${code}): $1"; tail -5 "${out}/start"; starts=1
   fi
 }
-rest=(-e "ACCOUNT_LINK_NOTICE_KEY=${key}" -e ACCOUNT_LINK_NOTICE_URL=http://notice.example.test -e ACCOUNT_LINK_RETURN_URL=https://site.example.test)
+rest=(-e ACCOUNT_LINK_APPLICATION_ID=website-app -e ACCOUNT_LINK_RETURN_URL=https://site.example.test)
 refuses ACCOUNT_LINK_ONLY -e ACCOUNT_LINK_ONLY=github "${rest[@]}"
-refuses ACCOUNT_LINK_NOTICE_KEY -e ACCOUNT_LINK_ONLY=google "${rest[@]:2}" -e ACCOUNT_LINK_NOTICE_KEY=secret-value
-refuses ACCOUNT_LINK_NOTICE_URL -e ACCOUNT_LINK_ONLY=google "${rest[@]}" -e ACCOUNT_LINK_NOTICE_URL=secret-value
+refuses ACCOUNT_LINK_APPLICATION_ID -e ACCOUNT_LINK_ONLY=google "${rest[@]:2}"
+refuses ACCOUNT_LINK_APPLICATION_ID -e ACCOUNT_LINK_ONLY=google "${rest[@]}" -e "ACCOUNT_LINK_APPLICATION_ID=secret-value and more"
 refuses ACCOUNT_LINK_RETURN_URL -e ACCOUNT_LINK_ONLY=google "${rest[@]}" -e ACCOUNT_LINK_RETURN_URL=http://secret-value
 
 export SCENARIO=connect-google.mjs
