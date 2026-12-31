@@ -36,6 +36,7 @@ import {
 import RequestError from '#src/errors/RequestError/index.js';
 import { buildProviderAlreadyLinkedError } from '#src/errors/RequestError/provider-already-linked.js';
 import assertThat from '#src/utils/assert-that.js';
+import { isOneMailbox } from '#src/utils/one-mailbox.js';
 import { convertToIdentifiers } from '#src/utils/sql.js';
 
 import { isAccountLinkGateOpen } from './account-link-gates.js';
@@ -276,7 +277,11 @@ export class AccountLinkAttemptQueries {
   }) =>
     this.pool.transaction(async (transaction) => {
       const user = await lockOwner(transaction, { userId, sessionUid, launchId });
-      assertThat(user.primaryEmail, buildAccountLinkExpiredError());
+      // Here as well: an attempt can be older than this rule, and the event could not be delivered
+      assertThat(
+        user.primaryEmail && isOneMailbox(user.primaryEmail),
+        buildAccountLinkExpiredError()
+      );
       assertThat(
         user.customData.testAccount !== true,
         new RequestError({ code: 'auth.forbidden', status: 403 })

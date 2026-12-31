@@ -16,6 +16,10 @@ of the account, then the user goes to Google. Without the variable nothing chang
 Only the tenant `default` can connect an account. The user APIs of every other tenant answer 403 to
 everything while the variable is set, and the rule for a sign-in below holds there too.
 
+The address must be exactly one mailbox, written as itself: no list, name, group, comment or quoted
+form (`one-mailbox.ts`). Any other gets no code, and the write refuses it again. The receiver of the
+events has the same rule with the same examples in its tests.
+
 | Variable | |
 |---|---|
 | `ACCOUNT_LINK_ONLY` | `google`, or empty |
