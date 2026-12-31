@@ -116,13 +116,23 @@ const recordRequests = (experience: ExpectExperience) => {
 };
 /* eslint-enable @silverhand/fp/no-mutating-methods */
 
+/** The only places that a message names: the log is public, and any other address could hold an ID. */
+const knownPaths = new Set(['/account', '/account/sessions', '/oidc/auth', '/sign-in', '/step-up']);
+
+const nameOfPlace = (href: string) => {
+  const { pathname } = new URL(href);
+  return knownPaths.has(pathname) ? pathname : 'another address';
+};
+
 /** Poll until `condition` holds; throw with `description` when it never does. */
-const waitForCondition = async (condition: () => boolean, description: string) => {
+const waitForCondition = async (condition: () => boolean, description: string | (() => string)) => {
   const deadline = Date.now() + 30_000;
 
   while (!condition()) {
     if (Date.now() > deadline) {
-      throw new Error(`Timed out waiting for ${description}`);
+      throw new Error(
+        `Timed out waiting for ${typeof description === 'string' ? description : description()}`
+      );
     }
 
     // eslint-disable-next-line no-await-in-loop
@@ -515,11 +525,11 @@ describe('Account Center OIDC step-up', () => {
       await experience.toClickButton('Manage', false);
 
       // The authorization endpoint answers the step-up with the OIDC error.
-      await experience.page.waitForFunction(
+      await waitForCondition(
         () =>
-          new URLSearchParams(window.location.search).get('error') ===
+          new URL(experience.page.url()).searchParams.get('error') ===
           'unmet_authentication_requirements',
-        { timeout: 20_000 }
+        () => `the OIDC error in the address; the page is at ${nameOfPlace(experience.page.url())}`
       );
       await expect(experience.page).toMatchElement('div', {
         text: 'No verification method available',

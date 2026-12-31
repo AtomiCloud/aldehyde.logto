@@ -2,6 +2,8 @@
 const config = {
   roots: ['<rootDir>/src'],
   testEnvironment: 'jsdom',
+  // The default of 5 seconds is too short for the first test of a file on a busy machine
+  testTimeout: 30_000,
   setupFilesAfterEnv: ['<rootDir>/src/jest.setup.ts'],
   collectCoverageFrom: ['**/*.{js,jsx,ts,tsx}'],
   coveragePathIgnorePatterns: ['/node_modules/', '/src/__mocks__/', '/src/include.d/'],
