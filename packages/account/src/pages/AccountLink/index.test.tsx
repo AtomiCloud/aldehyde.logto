@@ -73,6 +73,7 @@ const open = (path: string, pageContext: Partial<PageContextType> = {}, isAuthen
     value: {
       pathname: `/account${pathname}`,
       search: search && `?${search}`,
+      hash: '',
       origin: 'https://auth.example.test',
       assign,
       replace,
@@ -174,10 +175,11 @@ describe('the account center with ACCOUNT_LINK_ONLY', () => {
     '/social/github-id',
     '/social/google-id/remove',
     '/social/google-id/change',
-  ])('has nothing at %s', (path) => {
-    const { queryByText } = open(path);
+  ])('has nothing at %s', async (path) => {
+    const { findByText, queryByText } = open(path);
 
-    expect(queryByText('account_center.home.title')).not.toBeNull();
+    await findByText('account_center.home.title');
+    expect(queryByText(email)).toBeNull();
     expect(signIn).not.toHaveBeenCalled();
   });
 
