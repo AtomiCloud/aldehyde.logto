@@ -198,12 +198,14 @@ describe('first screen', () => {
 
     it('should render all identifiers', async () => {
       await experience.page.goto(url.href);
+      await experience.waitToBeAt('identifier-register');
       await experience.toMatchElement('label', { text: 'Email / Phone number' });
     });
 
     it('should render filtered identifier Email', async () => {
       url.searchParams.set('identifier', SignInIdentifier.Email);
       await experience.page.goto(url.href);
+      await experience.waitToBeAt('identifier-register');
       await experience.toMatchElement('label', { text: 'Email' });
     });
 
