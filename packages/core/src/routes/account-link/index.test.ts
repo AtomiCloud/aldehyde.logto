@@ -291,8 +291,9 @@ const granted = [
   'POST /verifications/verification-code',
   'POST /verifications/verification-code/verify',
 ];
-const handOver = [`POST ${launchPath}`, `POST ${launchPath}/redeem`];
-const allowed = [...granted, ...handOver].slice().sort();
+const launchRequest = `POST ${launchPath}`;
+const pageRequests = [...granted, `${launchRequest}/redeem`];
+const allowed = [launchRequest, ...pageRequests];
 
 describe('the user APIs with ACCOUNT_LINK_ONLY', () => {
   beforeAll(() => {
@@ -314,37 +315,44 @@ describe('the user APIs with ACCOUNT_LINK_ONLY', () => {
   });
 
   describe('the list', () => {
-    it('answers 403 to every request that is not in it, also to one that comes later', async () => {
-      const router = createUserRouter(config);
-      router.get('/my-account/something-new', (ctx) => {
-        ctx.body = 'open';
-      });
-      const requests = listRequests(router);
-      const app = createRequest(router);
-      expect(requests).toContain('GET /my-account/something-new');
-      expect(requests).toContain('PUT /my-account/identities');
-      expect(requests).toContain('DELETE /my-account/identities/x');
-      expect(requests).toContain('POST /my-account/primary-email');
-      expect(requests).toContain('POST /my-account/password');
-      expect(requests).toContain('POST /verifications/password');
-      expect(requests.length).toBeGreaterThan(40);
+    it.each([
+      { token: accessToken, open: pageRequests },
+      { token: websiteToken, open: [launchRequest] },
+    ])(
+      'answers 403 to every request but these, also to one that comes later: %o',
+      async ({ token, open }) => {
+        findToken.mockResolvedValue(token);
+        const router = createUserRouter(config);
+        router.get('/my-account/something-new', (ctx) => {
+          ctx.body = 'open';
+        });
+        const requests = listRequests(router);
+        const app = createRequest(router);
+        expect(requests).toContain('GET /my-account/something-new');
+        expect(requests).toContain('PUT /my-account/identities');
+        expect(requests).toContain('DELETE /my-account/identities/x');
+        expect(requests).toContain('POST /my-account/primary-email');
+        expect(requests).toContain('POST /my-account/password');
+        expect(requests).toContain('POST /verifications/password');
+        expect(requests.length).toBeGreaterThan(40);
 
-      const open = await Promise.all(
-        requests.map(async (line) => {
-          const [method = '', path = ''] = line.split(' ');
-          const verb = method.toLowerCase();
-          const answer: Answer = await app[verb as 'get'](path).set(
-            'authorization',
-            'Bearer token'
-          );
-          const { status, body } = answer;
-          // An answer to HEAD has no body
-          const refused = status === 403 && (method === 'HEAD' || body.code === 'auth.forbidden');
-          return refused ? undefined : line;
-        })
-      );
-      expect(open.filter(Boolean).slice().sort()).toEqual(allowed);
-    });
+        const answered = await Promise.all(
+          requests.map(async (line) => {
+            const [method = '', path = ''] = line.split(' ');
+            const verb = method.toLowerCase();
+            const answer: Answer = await app[verb as 'get'](path).set(
+              'authorization',
+              'Bearer token'
+            );
+            const { status, body } = answer;
+            // An answer to HEAD has no body
+            const refused = status === 403 && (method === 'HEAD' || body.code === 'auth.forbidden');
+            return refused ? undefined : line;
+          })
+        );
+        expect(answered.filter(Boolean).slice().sort()).toEqual(open.slice().sort());
+      }
+    );
 
     it.each(['/my-account/', '/My-Account', '/my-account/identities/', '/my-account/%69dentities'])(
       'takes no other spelling: %s',
@@ -358,7 +366,7 @@ describe('the user APIs with ACCOUNT_LINK_ONLY', () => {
 
     it.each(allowed)('takes only the application that it is for: %s', async (line) => {
       const [method, path = ''] = line.split(' ');
-      const isForWebsite = line === `POST ${launchPath}`;
+      const isForWebsite = line === launchRequest;
 
       for (const clientId of ['third', isForWebsite ? 'account-center' : config.applicationId]) {
         findToken.mockResolvedValueOnce({ ...accessToken, clientId });
@@ -463,7 +471,7 @@ describe('the user APIs with ACCOUNT_LINK_ONLY', () => {
         code: 'account_center.field_not_enabled',
       });
       expect(listRequests(createUserRouter(config)).slice().sort()).toEqual(
-        [...listRequests(upstream), ...handOver].slice().sort()
+        [...listRequests(upstream), launchRequest, `${launchRequest}/redeem`].slice().sort()
       );
     });
   });

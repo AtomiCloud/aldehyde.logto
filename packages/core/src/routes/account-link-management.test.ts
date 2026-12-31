@@ -2,6 +2,8 @@ import { pickDefault } from '@logto/shared/esm';
 import { type Nullable } from '@silverhand/essentials';
 
 import { buildAccountLinkEventUnknownError } from '#src/errors/RequestError/account-link.js';
+import koaErrorHandler from '#src/middleware/koa-error-handler.js';
+import koaI18next from '#src/middleware/koa-i18next.js';
 import { type AccountLinkEvent } from '#src/queries/account-link-attempts.js';
 import { MockTenant } from '#src/test-utils/tenant.js';
 import { createRequester } from '#src/utils/test-utils.js';
@@ -38,7 +40,11 @@ const createRequest = (tenantId: string) => {
   });
   // eslint-disable-next-line @silverhand/fp/no-mutation -- the mock has one fixed ID
   tenantContext.id = tenantId;
-  return createRequester({ authedRoutes: accountLinkManagementRoutes, tenantContext });
+  return createRequester({
+    authedRoutes: accountLinkManagementRoutes,
+    middlewares: [koaI18next(), koaErrorHandler()],
+    tenantContext,
+  });
 };
 const requester = createRequest('default');
 
