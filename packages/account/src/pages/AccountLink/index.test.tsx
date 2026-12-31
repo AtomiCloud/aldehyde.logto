@@ -305,12 +305,18 @@ describe('the account center with ACCOUNT_LINK_ONLY', () => {
       expect(replace).toHaveBeenCalledWith(returnUrl);
     });
 
-    it('is not read without a value, also when somebody is signed in here', () => {
+    it('is not read without a value, also when somebody is signed in here', async () => {
       window.sessionStorage.clear();
       const { queryByText } = open('/social/google-id');
 
       expect(queryByText('account_center.connect.start_again')).not.toBeNull();
       expect(queryByText(/example\.test/)).toBeNull();
+      // A question would come a moment later, after the token
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 50);
+        });
+      });
       expect(getHandedOverUser).not.toHaveBeenCalled();
       expect(redeemAccountLinkLaunch).not.toHaveBeenCalled();
     });

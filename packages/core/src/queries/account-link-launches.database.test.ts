@@ -437,6 +437,16 @@ describeWithDatabase('the hand-over, the gate and the events of an account link 
       await expect(gates.isOpen()).resolves.toBe(false);
     });
 
+    it('stays open while the next round runs', async () => {
+      await gates.open(await gates.beginRound());
+      const until = await openUntil();
+      await gates.beginRound();
+
+      expect(until).toEqual(expect.any(Number));
+      await expect(openUntil()).resolves.toBe(until);
+      await expect(gates.isOpen()).resolves.toBe(true);
+    });
+
     it('opens for the last round only, and stays as it was for any other', async () => {
       const first = await gates.beginRound();
       const second = await gates.beginRound();

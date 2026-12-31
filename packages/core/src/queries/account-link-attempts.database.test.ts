@@ -462,6 +462,16 @@ describeWithDatabase('the attempts to connect a social account (Postgres)', () =
       await expect(state(elsewhere)).resolves.toBe('open');
     });
 
+    it('ends with its hand-over: a new one of the same user and session does not go on with it', async () => {
+      const user = await createUser();
+      const old = await prepare(user);
+      const launchId = await handOver(user.id, old.sessionUid);
+
+      await expect(attempts.findOpen({ ...old, launchId })).resolves.toBeNull();
+      await expect(attempts.commit({ ...old, launchId })).rejects.toMatchObject(expired);
+      await expectNothingWritten(old);
+    });
+
     it('has one of two attempts that start at the same moment', async () => {
       for (const _ of rounds) {
         const user = await createUser();

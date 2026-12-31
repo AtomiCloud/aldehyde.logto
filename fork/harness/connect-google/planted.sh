@@ -12,7 +12,6 @@ plant "the lock of the user's row" "${launches}" '/const lockAccountLinkUser/,/`
 plant "the time of now, not of the start of the transaction" "${queries}" \
   's/clock_timestamp\(\) - \$\{lifetime\}/now() - ${lifetime}/' "${database_test}"
 plant "10 minutes at the write" "${queries}" "${of_commit} s/and \\$\{isOpen\}//" "${database_test}"
-plant "the same session" "${queries}" "${of_commit} s/and \\$\{fields.sessionUid\} = .*//" "${database_test}"
 plant "the same target" "${queries}" "${of_commit} s/and \\$\{fields.target\} = .*//" "${database_test}"
 plant "the present email is the one that got the code" "${queries}" "${of_commit} s/and \\$\{fields.email\} = .*//" "${database_test}"
 plant "the social proof of this attempt" "${queries}" "${of_commit} s/and \\$\{fields.socialVerificationId\} = .*//" "${database_test}"
@@ -139,7 +138,7 @@ plant "nothing but the page of the act" src/App.tsx 's/return accountLink \? <Ac
 plant "no address to return to from the URL" src/utils/account-center-route.ts 's/ \|\| getAccountLink\(\)//' "${page}"
 plant "only the provider of the switch" "${page}/index.tsx" 's/ \&\& connector\.target === target//' "${page}"
 plant "the state of the redirect at the page" "${page}/AccountLinkCallback.tsx" "s/ \|\| flow\.state !== searchParameters\.get\('state'\)//" "${page}"
-plant "the page does not know what became of a lost answer" "${page}/AccountLinkCallback.tsx" "s/error\.response\.status < 500 \|\| .*;/true;/" "${page}"
+plant "the page does not know what became of a lost answer" "${page}/AccountLinkCallback.tsx" "s/const isDecision = .*;/const isDecision = true;/" "${page}"
 launch=src/utils/account-link-launch.ts
 plant "the value leaves the address" "${launch}" '/window\.history\.replaceState/d' "${page}"
 plant "the grant of before goes" "${launch}" '/removeItem\(grantKey\)/d' "${page}"
@@ -150,7 +149,7 @@ plant "nobody signs in without a hand-over" "${page}/AccountLinkMain.tsx" 's/isI
 plant "nobody is read without a hand-over" "${page}/AccountLinkMain.tsx" 's/isInAct \&\& isHandedOver \&\& /isInAct \&\& /' "${page}"
 plant "the way out of another user" "${page}/AccountLinkMain.tsx" 's/refusal === otherUser/false/' "${page}"
 plant "nobody is read after a refusal" "${page}/use-handed-over-user.ts" '/errorCode: await readCode\(error\) \}\);$/,/return;/ s/return;//' "${page}"
-plant "the grant in every request" src/apis/base-ky.ts "/headers\.set\('account-link-grant'/d" src/apis/base-ky.test.ts
+plant "the grant in every request" src/apis/base-ky.ts "/headers\.set\('account-link-grant'/d" 'src/(apis/base-ky|pages/AccountLink)'
 popd >/dev/null
 export NODE_OPTIONS="${core_options}"
 
