@@ -45,6 +45,9 @@ const readIdentity = ({ social }: { social: JsonObject }): Identity => ({
   details: { id: String(social.sub) },
 });
 
+/** A session belongs to one user. Whoever hands a value in ends the grants of the same session. */
+const sessionOf = (userId: string) => `session of ${userId}`;
+
 const statusOf = (results: Array<PromiseSettledResult<unknown>>) =>
   results
     .map(({ status }) => status)
@@ -133,7 +136,11 @@ describeWithDatabase('the attempts to connect a social account (Postgres)', () =
     return launchId;
   };
 
-  const start = async ({ id: userId, email }: TestUser, sessionUid = 'session', launchId = '') =>
+  const start = async (
+    { id: userId, email }: TestUser,
+    sessionUid = sessionOf(userId),
+    launchId = ''
+  ) =>
     attempts.start({
       id: generateStandardId(),
       userId,
@@ -269,7 +276,7 @@ describeWithDatabase('the attempts to connect a social account (Postgres)', () =
       }
       for (const wrong of [
         { sessionUid: 'other session', launchId: sameUserElsewhere.launchId },
-        { userId: other.userId, launchId: other.launchId },
+        { userId: other.userId, sessionUid: other.sessionUid, launchId: other.launchId },
         { id: other.id },
         { id: sameUserElsewhere.id },
         { socialVerificationId: other.socialVerificationId },
@@ -392,7 +399,9 @@ describeWithDatabase('the attempts to connect a social account (Postgres)', () =
       const user = await createUser();
 
       await expect(start({ ...user, email: 'other@example.test' })).rejects.toMatchObject(expired);
-      await expect(start({ id: 'link-nobody', email: user.email })).rejects.toMatchObject(expired);
+      await expect(
+        start({ id: 'link-nobody', email: user.email }, undefined, 'never-there')
+      ).rejects.toMatchObject(expired);
     });
 
     it('never replaces a Google account that is there', async () => {
@@ -456,7 +465,7 @@ describeWithDatabase('the attempts to connect a social account (Postgres)', () =
     it('has one of two attempts that start at the same moment', async () => {
       for (const _ of rounds) {
         const user = await createUser();
-        const launchId = await handOver(user.id, 'session');
+        const launchId = await handOver(user.id, sessionOf(user.id));
         await Promise.all([start(user, undefined, launchId), start(user, undefined, launchId)]);
         await expect(
           admin.oneFirst(

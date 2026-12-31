@@ -123,8 +123,8 @@ describeWithDatabase('the hand-over, the gate and the events of an account link 
     return result;
   };
 
-  /** Everything but the write is done. */
-  const prepare = async (userId: string, sessionUid = 'session') => {
+  /** Everything but the write is done. Each user has a session of their own, as in real life. */
+  const prepare = async (userId: string, sessionUid = `session of ${userId}`) => {
     const launchId = await launches.findIdByGrant(await getGrant(userId, sessionUid), {
       userId,
       sessionUid,
@@ -346,7 +346,7 @@ describeWithDatabase('the hand-over, the gate and the events of an account link 
       const userId = await createUser();
       const prepared = await prepare(userId);
       // Another tab of the same session came with a new value
-      await getGrant(userId);
+      await getGrant(userId, prepared.sessionUid);
 
       await expect(attempts.commit(prepared)).rejects.toMatchObject(startAgain);
       await expect(
